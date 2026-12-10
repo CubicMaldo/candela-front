@@ -575,7 +575,7 @@ class _ConfirmStepState extends ConsumerState<_ConfirmStep> {
       final uploadUrl = ApiClient.sanitizeUploadUrl(
         widget.initiation.uploadUrl,
       );
-      final bytes = await widget.photo.readAsBytes();
+      final bytes = await prepareCheckInPhoto(widget.photo.path);
       try {
         await ref
             .read(uploadDioProvider)

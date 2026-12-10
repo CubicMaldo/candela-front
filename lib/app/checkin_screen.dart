@@ -16,6 +16,7 @@ import '../providers/invalidation.dart';
 import 'package:candela_front/services/api/api_client.dart';
 import '../services/auth_service.dart' show ApiException;
 import '../services/location_service.dart';
+import '../services/photo_service.dart';
 import '../auth/widgets.dart' show AlwaysNight;
 import 'map/map_components.dart' show PlaceRow;
 import 'plans_screen.dart' show showProposePlanSheet;
