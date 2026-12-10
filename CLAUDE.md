@@ -41,7 +41,7 @@ Networking (`lib/services/api/`, `lib/providers/network_providers.dart`):
   interceptor-free `Dio`, and retries once. Concurrent 401s share a single refresh. `account no longer active` skips the
   refresh. A failed refresh clears `TokenStorage` and calls `authProvider.expireSession()`.
 - `ApiClient(dio)` maps HTTP errors to `ApiException` with the Spanish messages. Repositories (`AuthApi`, `PlacesApi`,
-  `PlansApi`, `FeedApi`, `UsersApi`, `CheckInApi`, `MiscApi`) are instances exposed as `*ApiProvider`. Never call them statically.
+  `PlansApi`, `FeedApi`, `UsersApi`, `CheckInApi`) are instances exposed as `*ApiProvider`. Never call them statically.
 - `uploadDioProvider`: plain `Dio` without base URL or `AuthInterceptor`, used only for the presigned MinIO/S3 photo `PUT`
   (after `ApiClient.sanitizeUploadUrl`). Never add `Authorization` there; it breaks the S3 signature.
 - `TokenStorage` (`flutter_secure_storage`) is reached through `tokenStorageProvider`.
@@ -49,19 +49,18 @@ Networking (`lib/services/api/`, `lib/providers/network_providers.dart`):
 State (`lib/providers/`, Riverpod 3; `ProviderScope` has automatic retry disabled):
 - Session: `authProvider` (`AuthStatus`, `setAuthenticated` / `signOut` / `expireSession`) and `routerRefreshProvider`.
 - Domain: `userLocationProvider` (Barranquilla fallback), `selectedCategoryProvider`, `nearbyPlacesProvider` /
-  `filteredPlacesProvider`, `placeDetailProvider(id)`, `feedProvider` (paginated, `loadMore()` / `refresh()`),
+  `filteredPlacesProvider`, `placeDetailProvider(id)`, `placeEventsProvider(id)`, `checkInPlacesProvider`, `feedProvider` (paginated, `loadMore()` / `refresh()`),
   `activeFriendsProvider` (derived from the feed), `plansProvider`, `nearbyOpenPlansProvider`, `openPlansOnMapProvider`,
-  `planDetailProvider(id)`, `myProfileProvider`, `myCheckInsProvider`, `publicProfileProvider(username)`, `friendsProvider`.
+  `myProfileProvider`, `myCheckInsProvider`, `publicProfileProvider(username)`, `friendsProvider`.
 - Screens `ref.watch` these and call `ref.read(*ApiProvider)` only for mutations. After every mutation call the matching
   helper in `lib/providers/invalidation.dart` (`invalidateAfterCheckIn`, `invalidateAfterPlanMutation`,
   `invalidateAfterSocialMutation`, passing `ref.invalidate`). Sign-out and expiry run `invalidateAllUserData`.
 
 Navigation (`lib/router/`, `go_router`):
-- Paths live only in `routes.dart` (`Routes.*`, `Routes.placeById/planById/userByName`). Never hardcode a path or push a `MaterialPageRoute` to a routed screen.
+- Paths live only in `routes.dart` (`Routes.*`). Never hardcode a path or push a `MaterialPageRoute` to a routed screen.
 - `goRouterProvider` (`app_router.dart`): auth redirect driven by `routerRefreshProvider`, plus a
   `StatefulShellRoute.indexedStack` for `/map`, `/feed`, `/plans` and `/profile`, rendered by `HomeShell(navigationShell:)`.
-  Root routes use the Cupertino slide: `/checkin`, `/places/:placeId`, `/plans/:planId`, `/u/:username`, `/friends`,
-  `/history` and `/settings`.
+  Root routes use the Cupertino slide: `/checkin`, `/friends`, `/history` and `/settings`.
 - Bottom sheets (`showPlaceSheet`, `showUserProfileSheet`, `OpenPlansSheet`) and `showPhotoViewer` stay imperative.
 
 Map (`lib/app/map/`, `maplibre_gl`):

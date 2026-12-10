@@ -6,7 +6,6 @@ import '../services/api/api_client.dart';
 import '../services/api/auth_api.dart';
 import '../services/api/checkin_api.dart';
 import '../services/api/feed_api.dart';
-import '../services/api/misc_api.dart';
 import '../services/api/places_api.dart';
 import '../services/api/plans_api.dart';
 import '../services/api/users_api.dart';
@@ -70,8 +69,4 @@ final usersApiProvider = Provider<UsersApi>(
 
 final checkInApiProvider = Provider<CheckInApi>(
   (ref) => CheckInApi(ref.watch(apiClientProvider)),
-);
-
-final miscApiProvider = Provider<MiscApi>(
-  (ref) => MiscApi(ref.watch(apiClientProvider)),
 );

@@ -1,23 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:candela_front/main.dart';
 import 'package:candela_front/auth/welcome_screen.dart';
 
 void main() {
-  const secureChannel = MethodChannel(
-    'plugins.it_nomads.com/flutter_secure_storage',
-  );
-
   setUp(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(secureChannel, (call) async => null);
-  });
-
-  tearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(secureChannel, null);
+    FlutterSecureStorage.setMockInitialValues({});
   });
 
   testWidgets('CandelaApp renders loader then WelcomeScreen when logged out', (

@@ -46,7 +46,7 @@ class CheckInHistoryScreen extends ConsumerWidget {
             const ScreenHeader(title: 'Tu historial', showBack: true),
             Expanded(
               child: AsyncView<List<MyCheckIn>>(
-                future: ref.watch(myCheckInsProvider.future),
+                value: ref.watch(myCheckInsProvider),
                 errorTitle: 'No se pudo cargar tu historial',
                 loading: const ListSkeleton(),
                 onRetry: () => ref.invalidate(myCheckInsProvider),

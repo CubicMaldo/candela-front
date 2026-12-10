@@ -31,37 +31,6 @@ void showUserProfileSheet(BuildContext context, String username) {
   );
 }
 
-/// Another user's profile at `/u/:username`, with the same content as
-/// [showUserProfileSheet].
-class UserProfileScreen extends StatelessWidget {
-  final String username;
-  const UserProfileScreen({required this.username, super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            spacingScreen,
-            8,
-            spacingScreen,
-            24,
-          ),
-          children: [
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: CandelaBackButton(),
-            ),
-            const SizedBox(height: 16),
-            _UserProfileBody(username: username),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _UserProfileBody extends ConsumerStatefulWidget {
   final String username;
   const _UserProfileBody({required this.username});
@@ -75,35 +44,17 @@ class _UserProfileBodyState extends ConsumerState<_UserProfileBody> {
 
   Future<void> _toggleBlock(PublicProfile profile) async {
     final willBlock = !_blocked;
-    final confirmed = await showAdaptiveDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        final palette = ctx.palette;
-        return AlertDialog.adaptive(
-          title: Text(willBlock ? 'Bloquear usuario' : 'Desbloquear usuario'),
-          content: Text(
-            willBlock
-                ? '¿Seguro que quieres bloquear a @${profile.username}? Ya no podrán ver tu actividad ni interactuar.'
-                : '¿Quieres desbloquear a @${profile.username}?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: willBlock ? palette.red : palette.primary,
-              ),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(willBlock ? 'Bloquear' : 'Desbloquear'),
-            ),
-          ],
-        );
-      },
+    final confirmed = await confirmDialog(
+      context,
+      title: willBlock ? 'Bloquear usuario' : 'Desbloquear usuario',
+      message: willBlock
+          ? '¿Seguro que quieres bloquear a @${profile.username}? Ya no podrán ver tu actividad ni interactuar.'
+          : '¿Quieres desbloquear a @${profile.username}?',
+      confirmLabel: willBlock ? 'Bloquear' : 'Desbloquear',
+      destructive: willBlock,
     );
 
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     final container = ProviderScope.containerOf(context, listen: false);
     HapticFeedback.lightImpact();
     try {
@@ -139,7 +90,7 @@ class _UserProfileBodyState extends ConsumerState<_UserProfileBody> {
     return switch (ref.watch(publicProfileProvider(widget.username))) {
       AsyncValue(:final value?) => _profile(value),
       AsyncValue(hasError: true) => _notFound(),
-      _ => const SizedBox(height: 220, child: CandelaLoader.centered()),
+      _ => const SizedBox(height: 220, child: CandelaLoader()),
     };
   }
 

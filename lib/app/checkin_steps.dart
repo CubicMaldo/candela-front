@@ -10,7 +10,7 @@ class _PreparingStep extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Scaffold(
       backgroundColor: Colors.black,
-      body: CandelaLoader.centered(),
+      body: CandelaLoader(),
     );
   }
 }
@@ -24,35 +24,15 @@ class _PlaceSelectStep extends ConsumerStatefulWidget {
 }
 
 class _PlaceSelectStepState extends ConsumerState<_PlaceSelectStep> {
-  late Future<List<Place>> _places;
   final _searchCtrl = TextEditingController();
   String _query = '';
 
-  Position? _position;
-
-  @override
-  void initState() {
-    super.initState();
-    _places = _loadPlaces();
-  }
-
-  Future<List<Place>> _loadPlaces() async {
-    final position = await LocationService.getCurrentPosition();
-    if (mounted && position != null) setState(() => _position = position);
-    return ref
-        .read(placesApiProvider)
-        .getNearbyPlaces(
-          lat: position?.latitude ?? fallbackLat,
-          lon: position?.longitude ?? fallbackLon,
-        );
-  }
-
-  String? _distanceTo(Place p) => _position == null
+  static String? _distanceTo(Position? position, Place p) => position == null
       ? null
       : distanceLabel(
           Geolocator.distanceBetween(
-            _position!.latitude,
-            _position!.longitude,
+            position.latitude,
+            position.longitude,
             p.lat,
             p.lon,
           ),
@@ -69,10 +49,12 @@ class _PlaceSelectStepState extends ConsumerState<_PlaceSelectStep> {
     final c = context.palette;
     return Scaffold(
       body: SafeArea(
-        child: AsyncView<List<Place>>(
-          future: _places,
+        child: AsyncView<(List<Place>, Position?)>(
+          value: ref.watch(checkInPlacesProvider),
           errorTitle: 'No pudimos encontrar lugares',
-          builder: (places) {
+          onRetry: () => ref.invalidate(checkInPlacesProvider),
+          builder: (data) {
+            final (places, position) = data;
             var list = places.toList()
               ..sort(
                 (a, b) =>
@@ -113,31 +95,11 @@ class _PlaceSelectStepState extends ConsumerState<_PlaceSelectStep> {
                   style: candelaType(size: 15, color: c.t2),
                 ),
                 const SizedBox(height: 20),
-                SizedBox(
-                  height: 44,
-                  child: TextField(
-                    controller: _searchCtrl,
-                    onChanged: (v) =>
-                        setState(() => _query = v.trim().toLowerCase()),
-                    textInputAction: TextInputAction.search,
-                    style: candelaType(size: 15, color: c.t1),
-                    decoration: InputDecoration(
-                      hintText: 'Buscar un lugar',
-                      hintStyle: candelaType(size: 15, color: c.t3),
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        size: 18,
-                        color: c.t3,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(radiusMedium),
-                        borderSide: BorderSide(color: c.line),
-                      ),
-                    ),
-                  ),
+                CandelaSearchField(
+                  controller: _searchCtrl,
+                  hint: 'Buscar un lugar',
+                  onChanged: (v) =>
+                      setState(() => _query = v.trim().toLowerCase()),
                 ),
                 const SizedBox(height: 8),
                 if (list.isEmpty)
@@ -151,7 +113,7 @@ class _PlaceSelectStepState extends ConsumerState<_PlaceSelectStep> {
                     if (i > 0) const Hairline(inset: 28),
                     PlaceRow(
                       place: list[i],
-                      distance: _distanceTo(list[i]),
+                      distance: _distanceTo(position, list[i]),
                       onTap: () => widget.onSelected(list[i]),
                     ),
                   ],
@@ -213,14 +175,12 @@ class _PlaceSelectStepState extends ConsumerState<_PlaceSelectStep> {
 class _CameraCaptureStep extends StatefulWidget {
   final Place place;
   final Position position;
-  final CheckInInitiation initiation;
   final ValueChanged<XFile> onCaptured;
   final VoidCallback onCancel;
   final VoidCallback? onTimeout;
   const _CameraCaptureStep({
     required this.place,
     required this.position,
-    required this.initiation,
     required this.onCaptured,
     required this.onCancel,
     this.onTimeout,
@@ -542,14 +502,12 @@ class TimerPill extends StatelessWidget {
 
 class _ConfirmStep extends ConsumerStatefulWidget {
   final Place place;
-  final Position position;
   final CheckInInitiation initiation;
   final XFile photo;
   final DateTime capturedAt;
   final VoidCallback onRetake;
   const _ConfirmStep({
     required this.place,
-    required this.position,
     required this.initiation,
     required this.photo,
     required this.capturedAt,
@@ -595,7 +553,7 @@ class _ConfirmStepState extends ConsumerState<_ConfirmStep> {
           statusCode: 0,
         );
       }
-      final result = await ref
+      final breakdown = await ref
           .read(checkInApiProvider)
           .confirmCheckIn(
             placeId: widget.place.placeId,
@@ -611,7 +569,7 @@ class _ConfirmStepState extends ConsumerState<_ConfirmStep> {
         } catch (_) {}
       }
       if (!mounted) return;
-      _showCelebration(result);
+      _showCelebration(breakdown);
       context.pop();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -628,7 +586,7 @@ class _ConfirmStepState extends ConsumerState<_ConfirmStep> {
     }
   }
 
-  void _showCelebration(ConfirmCheckInResult result) {
+  void _showCelebration(PointsBreakdown breakdown) {
     HapticFeedback.heavyImpact();
     final overlay = Overlay.of(context, rootOverlay: true);
     late OverlayEntry entry;
@@ -640,10 +598,8 @@ class _ConfirmStepState extends ConsumerState<_ConfirmStep> {
     }
 
     entry = OverlayEntry(
-      builder: (context) => _CelebrationOverlay(
-        breakdown: result.pointsBreakdown,
-        onDismiss: remove,
-      ),
+      builder: (context) =>
+          _CelebrationOverlay(breakdown: breakdown, onDismiss: remove),
     );
     overlay.insert(entry);
     Timer(const Duration(seconds: 4), remove);
@@ -837,4 +793,21 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
       ),
     );
   }
+}
+
+Future<Uint8List> prepareCheckInPhoto(String path) async {
+  final bytes = await FlutterImageCompress.compressWithFile(
+    path,
+    minWidth: 1600,
+    minHeight: 1600,
+    quality: 80,
+    format: CompressFormat.jpeg,
+  );
+  if (bytes == null) {
+    throw const ApiException(
+      message: 'No se pudo procesar tu foto. Intenta de nuevo.',
+      statusCode: 0,
+    );
+  }
+  return bytes;
 }

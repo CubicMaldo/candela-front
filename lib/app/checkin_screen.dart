@@ -6,17 +6,17 @@ import 'dart:ui' show ImageFilter;
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:dio/dio.dart';
 import 'package:go_router/go_router.dart';
-import '../config.dart';
 import '../theme.dart';
 import '../models.dart';
 import '../providers/invalidation.dart';
+import '../providers/places_provider.dart';
 import 'package:candela_front/services/api/api_client.dart';
 import '../services/auth_service.dart' show ApiException;
 import '../services/location_service.dart';
-import '../services/photo_service.dart';
 import '../auth/widgets.dart' show AlwaysNight;
 import 'map/map_components.dart' show PlaceRow;
 import 'plans_screen.dart' show showProposePlanSheet;
@@ -137,7 +137,6 @@ class _CheckInScreenState extends ConsumerState<CheckInScreen> {
               _Step.camera => _CameraCaptureStep(
                 place: _place!,
                 position: _position!,
-                initiation: _initiation!,
                 onCaptured: _capture,
                 onCancel: _cancelToPlaces,
                 onTimeout: () => _cancelToPlaces(
@@ -146,7 +145,6 @@ class _CheckInScreenState extends ConsumerState<CheckInScreen> {
               ),
               _Step.confirm => _ConfirmStep(
                 place: _place!,
-                position: _position!,
                 initiation: _initiation!,
                 photo: _photo!,
                 capturedAt: _capturedAt!,

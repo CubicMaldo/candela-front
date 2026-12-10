@@ -19,6 +19,7 @@ void _invalidate(Invalidate invalidate, List<ProviderOrFamily> providers) {
 void invalidateAfterCheckIn(Invalidate invalidate) => _invalidate(invalidate, [
   nearbyPlacesProvider,
   placeDetailProvider,
+  placeEventsProvider,
   feedProvider,
   plansProvider,
   myProfileProvider,
@@ -30,7 +31,6 @@ void invalidateAfterPlanMutation(Invalidate invalidate) =>
       plansProvider,
       nearbyOpenPlansProvider,
       openPlansOnMapProvider,
-      planDetailProvider,
     ]);
 
 void invalidateAfterSocialMutation(Invalidate invalidate) => _invalidate(
@@ -53,11 +53,12 @@ void invalidateAllUserData(Invalidate invalidate) => _invalidate(invalidate, [
   selectedCategoryProvider,
   nearbyPlacesProvider,
   placeDetailProvider,
+  placeEventsProvider,
+  checkInPlacesProvider,
   feedProvider,
   plansProvider,
   nearbyOpenPlansProvider,
   openPlansOnMapProvider,
-  planDetailProvider,
   myProfileProvider,
   myCheckInsProvider,
   publicProfileProvider,

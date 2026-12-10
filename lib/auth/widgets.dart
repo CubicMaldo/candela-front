@@ -28,7 +28,6 @@ class CandelaTextField extends StatelessWidget {
   final String label;
   final String? hint;
   final TextEditingController controller;
-  final FocusNode? focusNode;
   final bool obscureText;
   final TextInputType keyboardType;
   final Widget? suffixIcon;
@@ -40,7 +39,6 @@ class CandelaTextField extends StatelessWidget {
     required this.label,
     this.hint,
     required this.controller,
-    this.focusNode,
     this.obscureText = false,
     this.keyboardType = TextInputType.text,
     this.suffixIcon,
@@ -53,10 +51,7 @@ class CandelaTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final errorBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(radiusMedium),
-      borderSide: BorderSide(color: p.red, width: 1.5),
-    );
+    final errorBorder = Theme.of(context).inputDecorationTheme.errorBorder;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -64,7 +59,6 @@ class CandelaTextField extends StatelessWidget {
         const SizedBox(height: 8),
         TextField(
           controller: controller,
-          focusNode: focusNode,
           obscureText: obscureText,
           keyboardType: keyboardType,
           readOnly: readOnly,
@@ -83,98 +77,89 @@ class CandelaTextField extends StatelessWidget {
   }
 }
 
-/// "Continuar con Google": white, per Google's branding guidelines.
-class GoogleAuthButton extends StatelessWidget {
-  final VoidCallback? onTap;
-  final bool loading;
+const underageMessage = 'Debes ser mayor de 18 años para usar Candela.';
 
-  const GoogleAuthButton({this.onTap, this.loading = false, super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    const ink = Color(0xFF121110);
-    return SizedBox(
-      width: double.infinity,
-      height: 52,
-      child: ElevatedButton(
-        onPressed: (loading || onTap == null) ? null : onTap,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.white,
-          foregroundColor: ink,
-          disabledBackgroundColor: Colors.white.withValues(alpha: 0.6),
-        ),
-        child: loading
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2, color: ink),
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _GoogleMark(),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Continuar con Google',
-                    style: candelaType(
-                      size: 15,
-                      weight: FontWeight.w500,
-                      color: ink,
-                    ),
-                  ),
-                ],
-              ),
-      ),
-    );
+int ageOf(DateTime birthDate, {DateTime? now}) {
+  final today = now ?? DateTime.now();
+  var age = today.year - birthDate.year;
+  if (today.month < birthDate.month ||
+      (today.month == birthDate.month && today.day < birthDate.day)) {
+    age--;
   }
+  return age;
 }
 
-class _GoogleMark extends StatelessWidget {
+bool isAdult(DateTime birthDate, {DateTime? now}) =>
+    ageOf(birthDate, now: now) >= 18;
+
+String formatBirthDate(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// Read-only birth-date picker field shared by the two registration screens.
+class BirthDateField extends StatefulWidget {
+  final DateTime? value;
+  final ValueChanged<DateTime> onChanged;
+
+  const BirthDateField({
+    required this.value,
+    required this.onChanged,
+    super.key,
+  });
+
   @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 18,
-      height: 18,
-      child: CustomPaint(painter: _GooglePainter()),
-    );
-  }
+  State<BirthDateField> createState() => _BirthDateFieldState();
 }
 
-class _GooglePainter extends CustomPainter {
+class _BirthDateFieldState extends State<BirthDateField> {
+  final _ctrl = TextEditingController();
+
   @override
-  void paint(Canvas canvas, Size size) {
-    final c = Offset(size.width / 2, size.height / 2);
-    final r = size.width / 2;
-    final sw = r * 0.42;
-    final inner = r - sw / 2;
-
-    void arc(Color color, double start, double sweep) {
-      canvas.drawArc(
-        Rect.fromCircle(center: c, radius: inner),
-        start,
-        sweep,
-        false,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = sw
-          ..strokeCap = StrokeCap.butt,
-      );
-    }
-
-    arc(const Color(0xFF4285F4), -1.65, 1.72);
-    arc(const Color(0xFF34A853), 0.07, 1.57);
-    arc(const Color(0xFFFBBC05), 1.64, 0.78);
-    arc(const Color(0xFFEA4335), 2.42, 1.05);
-    canvas.drawRect(
-      Rect.fromLTWH(c.dx, c.dy - sw * 0.6, r, sw * 1.2),
-      Paint()..color = Colors.white,
-    );
-    arc(const Color(0xFF4285F4), -0.1, 0.2);
+  void initState() {
+    super.initState();
+    _syncText();
   }
 
   @override
-  bool shouldRepaint(_GooglePainter _) => false;
+  void didUpdateWidget(covariant BirthDateField old) {
+    super.didUpdateWidget(old);
+    if (widget.value != old.value) _syncText();
+  }
+
+  void _syncText() {
+    _ctrl.text = widget.value == null ? '' : formatBirthDate(widget.value!);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: widget.value ?? DateTime(now.year - 18, now.month, now.day),
+      firstDate: DateTime(now.year - 100),
+      lastDate: now,
+      builder: (ctx, child) => Theme(data: CandleTheme.dark(), child: child!),
+    );
+    if (picked != null) widget.onChanged(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) => CandelaTextField(
+    label: 'Fecha de nacimiento',
+    hint: 'AAAA-MM-DD',
+    controller: _ctrl,
+    readOnly: true,
+    onTap: _pick,
+    suffixIcon: Icon(
+      Icons.calendar_today_outlined,
+      size: 18,
+      color: CandelaPalette.night.t2,
+    ),
+  );
 }
 
 class AuthDivider extends StatelessWidget {

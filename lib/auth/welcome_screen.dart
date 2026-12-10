@@ -79,10 +79,8 @@ class WelcomeScreen extends StatelessWidget {
                     const SizedBox(height: 20),
                     const AuthDivider(),
                     const SizedBox(height: 20),
-                    Builder(
-                      builder: (ctx) => GoogleFlowButton(
-                        onError: (msg) => showToast(ctx, msg),
-                      ),
+                    GoogleFlowButton(
+                      onError: (msg) => showToast(context, msg),
                     ),
                   ],
                   const SizedBox(height: 20),

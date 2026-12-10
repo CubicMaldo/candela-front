@@ -15,8 +15,8 @@ library;
 /// revive the session.
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dio/dio.dart';
 
@@ -75,11 +75,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
 
-  // In-memory stand-in for flutter_secure_storage's platform channel.
-  final secureStore = <String, String>{};
-  const secureChannel = MethodChannel(
-    'plugins.it_nomads.com/flutter_secure_storage',
-  );
   const storage = TokenStorage();
 
   setUpAll(() async {
@@ -92,35 +87,7 @@ void main() {
   });
 
   setUp(() {
-    secureStore.clear();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(secureChannel, (call) async {
-          final args = (call.arguments as Map?)?.cast<String, dynamic>() ?? {};
-          switch (call.method) {
-            case 'write':
-              secureStore[args['key'] as String] = args['value'] as String;
-              return null;
-            case 'read':
-              return secureStore[args['key'] as String];
-            case 'delete':
-              secureStore.remove(args['key'] as String);
-              return null;
-            case 'readAll':
-              return secureStore;
-            case 'deleteAll':
-              secureStore.clear();
-              return null;
-            case 'containsKey':
-              return secureStore.containsKey(args['key'] as String);
-            default:
-              return null;
-          }
-        });
-  });
-
-  tearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(secureChannel, null);
+    FlutterSecureStorage.setMockInitialValues({});
   });
 
   test('login stores both tokens', () async {

@@ -50,7 +50,7 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
         color: c.t1,
         onRefresh: _refresh,
         child: AsyncView<User>(
-          future: ref.watch(myProfileProvider.future),
+          value: ref.watch(myProfileProvider),
           errorTitle: 'No se pudo cargar tu perfil',
           onRetry: _refresh,
           loading: const _ProfileSkeleton(),
@@ -162,7 +162,7 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-              _RecentCheckIns(future: ref.watch(myCheckInsProvider.future)),
+              _RecentCheckIns(value: ref.watch(myCheckInsProvider)),
             ],
           ),
         ),

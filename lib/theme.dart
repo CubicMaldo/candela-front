@@ -279,23 +279,6 @@ class CandleTheme {
       textTheme: text,
       dividerTheme: DividerThemeData(color: p.line, thickness: 1, space: 1),
       iconTheme: IconThemeData(color: p.t1, size: 20),
-      appBarTheme: AppBarTheme(
-        backgroundColor: p.bg,
-        foregroundColor: p.t1,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        titleTextStyle: text.titleSmall,
-      ),
-      cardTheme: CardThemeData(
-        color: p.s1,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radiusCard),
-          side: p.dark ? BorderSide(color: p.line) : BorderSide.none,
-        ),
-      ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: p.sheet,
         modalBackgroundColor: p.sheet,
@@ -335,10 +318,6 @@ class CandleTheme {
           borderRadius: BorderRadius.circular(radiusMedium),
         ),
       ),
-      progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: p.t2,
-        linearTrackColor: p.line,
-      ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: p.primary,
@@ -346,28 +325,6 @@ class CandleTheme {
           disabledBackgroundColor: p.s2,
           disabledForegroundColor: p.t3,
           elevation: 0,
-          minimumSize: const Size(64, 52),
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          shape: buttonShape,
-          textStyle: buttonText,
-        ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: p.primary,
-          foregroundColor: p.onPrimary,
-          disabledBackgroundColor: p.s2,
-          disabledForegroundColor: p.t3,
-          minimumSize: const Size(64, 52),
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          shape: buttonShape,
-          textStyle: buttonText,
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: p.t1,
-          side: BorderSide(color: p.line2),
           minimumSize: const Size(64, 52),
           padding: const EdgeInsets.symmetric(horizontal: 20),
           shape: buttonShape,
@@ -388,14 +345,6 @@ class CandleTheme {
           (s) => s.contains(WidgetState.selected) ? p.t1 : p.switchOff,
         ),
         trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
-      ),
-      tabBarTheme: TabBarThemeData(
-        labelColor: p.t1,
-        unselectedLabelColor: p.t2,
-        indicatorColor: p.t1,
-        dividerColor: p.line,
-        labelStyle: candelaType(size: 15, weight: FontWeight.w500),
-        unselectedLabelStyle: candelaType(size: 15),
       ),
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: p.t1,
@@ -421,6 +370,3 @@ class CandleTheme {
     );
   }
 }
-
-/// Secondary text and icon colour for the current theme.
-Color secondaryOn(BuildContext context) => CandelaPalette.of(context).t2;

@@ -21,8 +21,6 @@ class LoginScreen extends ConsumerStatefulWidget {
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  final _emailFocus = FocusNode();
-  final _passwordFocus = FocusNode();
 
   bool _obscure = true;
   bool _loading = false;
@@ -32,8 +30,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void dispose() {
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
-    _emailFocus.dispose();
-    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -97,7 +93,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 label: 'Correo',
                 hint: 'tucorreo@email.com',
                 controller: _emailCtrl,
-                focusNode: _emailFocus,
                 keyboardType: TextInputType.emailAddress,
               ),
               const SizedBox(height: 16),
@@ -105,7 +100,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 label: 'Contraseña',
                 hint: 'Tu contraseña',
                 controller: _passwordCtrl,
-                focusNode: _passwordFocus,
                 obscureText: _obscure,
                 error: _error != null,
                 keyboardType: TextInputType.visiblePassword,

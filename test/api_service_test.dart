@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:candela_front/models.dart';
 import 'package:candela_front/providers/auth_provider.dart';
+import 'package:candela_front/providers/friends_provider.dart';
 import 'package:candela_front/providers/network_providers.dart';
+import 'package:candela_front/providers/profile_provider.dart';
 import 'package:candela_front/services/api/api_client.dart';
 import 'package:candela_front/services/auth_service.dart';
 
@@ -70,44 +72,10 @@ const _freshSession = {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  // In-memory stand-in for flutter_secure_storage's platform channel so
-  // TokenStorage works in a pure unit test.
-  final secureStore = <String, String>{};
-  const secureChannel = MethodChannel(
-    'plugins.it_nomads.com/flutter_secure_storage',
-  );
   const storage = TokenStorage();
 
   setUp(() {
-    secureStore.clear();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(secureChannel, (call) async {
-          final args = (call.arguments as Map?)?.cast<String, dynamic>() ?? {};
-          switch (call.method) {
-            case 'write':
-              secureStore[args['key'] as String] = args['value'] as String;
-              return null;
-            case 'read':
-              return secureStore[args['key'] as String];
-            case 'delete':
-              secureStore.remove(args['key'] as String);
-              return null;
-            case 'readAll':
-              return secureStore;
-            case 'deleteAll':
-              secureStore.clear();
-              return null;
-            case 'containsKey':
-              return secureStore.containsKey(args['key'] as String);
-            default:
-              return null;
-          }
-        });
-  });
-
-  tearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(secureChannel, null);
+    FlutterSecureStorage.setMockInitialValues({});
   });
 
   group('login (unauthenticated)', () {
@@ -128,7 +96,6 @@ void main() {
           .read(authApiProvider)
           .login(email: 'a@b.com', password: 'secret');
       expect(result.token, 'tok123');
-      expect(result.user['username'], 'lucho');
     });
 
     test('throws ApiException (not session-expiry) on 401', () async {
@@ -383,7 +350,7 @@ void main() {
       });
       await _signIn(container, 'tok123');
 
-      final res = await container
+      final breakdown = await container
           .read(checkInApiProvider)
           .confirmCheckIn(
             placeId: 'p1',
@@ -391,48 +358,98 @@ void main() {
             photoKey: 'photos/p1_chk.jpg',
             photoIsPermanent: true,
           );
-      expect(res.checkin.checkinId, 'c1');
-      expect(res.pointsBreakdown.total, 30);
-      expect(res.streak.weeksCurrent, 2);
+      expect(breakdown.total, 30);
+      expect(breakdown.base, 20);
+      expect(breakdown.multiplier, 1.5);
     });
   });
 
+  group('getFriendsRanking user_rank parsing', () {
+    test('reads user_rank when it is an entry object', () async {
+      final container = _container(
+        (_) => (
+          200,
+          {
+            'rankings': [
+              {
+                'rank': 1,
+                'user_id': 'u2',
+                'username': 'carlos',
+                'points_total': 860,
+              },
+            ],
+            'total': 1,
+            'user_rank': {
+              'rank': 3,
+              'user_id': 'u1',
+              'username': 'ana',
+              'badge_level': 'Parroquiano',
+              'points_total': 1240,
+            },
+          },
+        ),
+      );
+      await _signIn(container, 'tok123');
+
+      expect(await container.read(usersApiProvider).getFriendsRanking(), 3);
+    });
+
+    test('a null user_rank means no position, not an error', () async {
+      final container = _container(
+        (_) => (
+          200,
+          {
+            'rankings': const <Object?>[],
+            'user_rank': null,
+            'user_rank_reason': 'ranking_opt_in_disabled',
+          },
+        ),
+      );
+      await _signIn(container, 'tok123');
+
+      expect(await container.read(usersApiProvider).getFriendsRanking(), isNull);
+    });
+
+    test(
+      'an unexpected user_rank shape degrades to null instead of throwing',
+      () async {
+        final container = _container(
+          (_) => (200, {'rankings': const <Object?>[], 'user_rank': 7}),
+        );
+        await _signIn(container, 'tok123');
+
+        expect(
+          await container.read(usersApiProvider).getFriendsRanking(),
+          isNull,
+        );
+      },
+    );
+  });
+
   group('Reports and Blocking', () {
-    test('createReport posts to /api/reports and parses Report', () async {
+    test('createReport posts the expected payload to /api/reports', () async {
+      Map<dynamic, dynamic>? sent;
       final container = _container((req) {
         expect(req.uri.path, '/api/reports');
-        final body = req.data as Map;
-        expect(body['target_type'], 'CHECKIN');
-        expect(body['target_id'], 'chk-1');
-        expect(body['reason'], 'INAPPROPRIATE_CONTENT');
-        return (
-          201,
-          {
-            'report_id': 'rep-1',
-            'reporter_id': 'u1',
-            'target_type': 'CHECKIN',
-            'target_id': 'chk-1',
-            'reason': 'INAPPROPRIATE_CONTENT',
-            'notes': 'Spam',
-            'status': 'PENDING',
-            'created_at': '2026-09-16T22:00:00Z',
-          },
-        );
+        sent = req.data as Map;
+        return (201, {'report_id': 'rep-1', 'status': 'PENDING'});
       });
       await _signIn(container, 'tok123');
 
-      final report = await container
-          .read(miscApiProvider)
+      await container
+          .read(usersApiProvider)
           .createReport(
-            const CreateReportRequest(
-              targetType: 'CHECKIN',
-              targetId: 'chk-1',
-              reason: 'INAPPROPRIATE_CONTENT',
-              comment: 'Spam',
-            ),
+            targetType: 'CHECKIN',
+            targetId: 'chk-1',
+            reason: 'INAPPROPRIATE_CONTENT',
+            comment: 'Spam',
           );
-      expect(report.reportId, 'rep-1');
-      expect(report.status, 'PENDING');
+      expect(sent, {
+        'target_type': 'CHECKIN',
+        'target_id': 'chk-1',
+        'reason': 'INAPPROPRIATE_CONTENT',
+        'comment': 'Spam',
+      });
     });
 
     test('blockUser and unblockUser call respective endpoints', () async {
@@ -603,6 +620,100 @@ void main() {
       const original = 'https://s3.amazonaws.com/bucket/photo.jpg';
       final sanitized = ApiClient.sanitizeUploadUrl(original);
       expect(sanitized, original);
+    });
+  });
+
+  group('Phase 1 regressions: errors and session isolation', () {
+    test('connection failure yields the Spanish network error message', () async {
+      final container = _container((req) {
+        throw DioException(
+          requestOptions: req,
+          type: DioExceptionType.connectionError,
+        );
+      });
+      await _signIn(container, 'tok-net');
+
+      await expectLater(
+        container.read(usersApiProvider).getMyProfile(),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 0)
+              .having(
+                (e) => e.message,
+                'message',
+                'No pudimos conectar con Candela. Revisa tu conexión a internet o intenta de nuevo.',
+              ),
+        ),
+      );
+    });
+
+    test('friendsProvider unwraps ParallelWaitError into ApiException', () async {
+      final container = _container((req) {
+        if (req.uri.path == '/api/me/friends') {
+          return (500, {'error': 'servicio de amigos caído'});
+        }
+        return (200, {'requests': <Object?>[]});
+      });
+      await _signIn(container, 'tok-friends');
+
+      await expectLater(
+        container.read(friendsProvider.future),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 500)
+              .having((e) => e.message, 'message', 'servicio de amigos caído'),
+        ),
+      );
+    });
+
+    test('after user A signs out, first read for user B has no data from A', () async {
+      var activeUser = 'A';
+      final userBCompleter = Completer<(int, Object?)>();
+      final container = _container((req) {
+        if (req.uri.path == '/api/auth/logout') return (200, {'ok': true});
+        if (req.uri.path == '/api/me') {
+          if (activeUser == 'A') {
+            return (
+              200,
+              {
+                'user_id': 'u-a',
+                'username': 'alice',
+                'email': 'a@candela.co',
+              },
+            );
+          }
+          return userBCompleter.future;
+        }
+        return (200, <String, Object?>{});
+      });
+
+      await _signIn(container, 'tok-a');
+      final subA = container.listen(myProfileProvider, (_, _) {});
+      final profileA = await container.read(myProfileProvider.future);
+      expect(profileA.username, 'alice');
+
+      // Sign out and unmount session A listeners (mirrors leaving HomeShell).
+      subA.close();
+      await container.read(authProvider.notifier).signOut();
+      await container.pump();
+
+      // Switch to user B whose /api/me response is still in flight.
+      activeUser = 'B';
+      await container
+          .read(authProvider.notifier)
+          .setAuthenticated(
+            const AuthResult(token: 'tok-b', refreshToken: 'ref-b'),
+          );
+      final subB = container.listen(myProfileProvider, (_, _) {});
+      expect(container.read(myProfileProvider).value, isNull);
+
+      userBCompleter.complete((
+        200,
+        {'user_id': 'u-b', 'username': 'bob', 'email': 'b@candela.co'},
+      ));
+      final profileB = await container.read(myProfileProvider.future);
+      expect(profileB.username, 'bob');
+      subB.close();
     });
   });
 }

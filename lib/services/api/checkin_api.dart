@@ -18,7 +18,7 @@ class CheckInApi {
     return CheckInInitiation.fromJson(ApiClient.asMap(j));
   }
 
-  Future<ConfirmCheckInResult> confirmCheckIn({
+  Future<PointsBreakdown> confirmCheckIn({
     required String placeId,
     required String checkinNonce,
     required String photoKey,
@@ -34,7 +34,10 @@ class CheckInApi {
       payload['exif_timestamp'] = capturedAt.toUtc().toIso8601String();
     }
     final j = await _api.post('/api/places/$placeId/checkin/confirm', payload);
-    return ConfirmCheckInResult.fromJson(ApiClient.asMap(j));
+    final breakdown = ApiClient.asMap(j)['points_breakdown'];
+    return PointsBreakdown.fromJson(
+      breakdown is Map ? breakdown.cast<String, dynamic>() : const {},
+    );
   }
 
   Future<bool> setPhotoPermanent(String checkinId, bool permanent) async {
@@ -44,13 +47,8 @@ class CheckInApi {
     return ApiClient.asMap(j)['photo_is_permanent'] == true;
   }
 
-  Future<List<MyCheckIn>> getMyCheckIns({
-    int limit = 20,
-    String? cursor,
-  }) async {
-    var path = '/api/me/check-ins?limit=$limit';
-    if (cursor != null) path += '&before=$cursor';
-    final j = await _api.get(path);
+  Future<List<MyCheckIn>> getMyCheckIns({int limit = 20}) async {
+    final j = await _api.get('/api/me/check-ins?limit=$limit');
     final m = ApiClient.asMap(j);
     return (m['check_ins'] as List? ?? const [])
         .map((e) => MyCheckIn.fromJson(e as Map<String, dynamic>))

@@ -198,7 +198,7 @@ class _RankingRow extends ConsumerStatefulWidget {
 }
 
 class _RankingRowState extends ConsumerState<_RankingRow> {
-  Future<RankingResponse>? _ranking;
+  Future<int?>? _ranking;
 
   @override
   void didUpdateWidget(covariant _RankingRow old) {
@@ -219,11 +219,11 @@ class _RankingRowState extends ConsumerState<_RankingRow> {
         trailing: Icon(Icons.chevron_right_rounded, size: 18, color: p.t3),
       );
     }
-    _ranking ??= ref.read(miscApiProvider).getFriendsRanking();
-    return FutureBuilder<RankingResponse>(
+    _ranking ??= ref.read(usersApiProvider).getFriendsRanking();
+    return FutureBuilder<int?>(
       future: _ranking,
       builder: (context, snap) {
-        final rank = snap.data?.userRank;
+        final rank = snap.data;
         return _PanelRow(
           leading: icon,
           title: 'Ranking de amigos',
@@ -237,13 +237,13 @@ class _RankingRowState extends ConsumerState<_RankingRow> {
 }
 
 class _RecentCheckIns extends StatelessWidget {
-  final Future<List<MyCheckIn>> future;
-  const _RecentCheckIns({required this.future});
+  final AsyncValue<List<MyCheckIn>> value;
+  const _RecentCheckIns({required this.value});
 
   @override
   Widget build(BuildContext context) {
     return AsyncView<List<MyCheckIn>>(
-      future: future,
+      value: value,
       errorTitle: 'No se pudo cargar tu historial',
       builder: (events) {
         if (events.isEmpty) {

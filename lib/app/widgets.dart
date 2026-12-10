@@ -1,29 +1,23 @@
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../theme.dart';
 import '../models.dart';
+import '../services/auth_service.dart';
 
 class CandelaLoader extends StatelessWidget {
-  const CandelaLoader({super.key, this.size, this.color, this.strokeWidth = 2});
-
-  const CandelaLoader.centered({super.key})
-    : size = null,
-      color = null,
-      strokeWidth = 2;
+  const CandelaLoader({super.key, this.size, this.color});
 
   final double? size;
   final Color? color;
-  final double strokeWidth;
 
   @override
   Widget build(BuildContext context) {
     final indicator = CircularProgressIndicator(
       color: color ?? context.palette.t2,
-      strokeWidth: strokeWidth,
+      strokeWidth: 2,
     );
     final sized = size == null
         ? indicator
@@ -95,8 +89,7 @@ class SkeletonBox extends StatelessWidget {
 }
 
 class ListSkeleton extends StatelessWidget {
-  final int items;
-  const ListSkeleton({this.items = 5, super.key});
+  const ListSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +102,7 @@ class ListSkeleton extends StatelessWidget {
           16,
         ),
         physics: const NeverScrollableScrollPhysics(),
-        itemCount: items,
+        itemCount: 5,
         separatorBuilder: (_, _) => const Hairline(),
         itemBuilder: (_, _) => const Padding(
           padding: EdgeInsets.symmetric(vertical: 14),
@@ -582,18 +575,16 @@ class Panel extends StatelessWidget {
   }
 }
 
-/// Neutral monogram; a photo replaces it when the user has one.
+/// Neutral monogram avatar.
 class UserAvatar extends StatelessWidget {
   final String username;
   final double size;
-  final String? imageUrl;
   final bool ring;
   final Color? ringColor;
 
   const UserAvatar({
     required this.username,
     this.size = 32,
-    this.imageUrl,
     this.ring = false,
     this.ringColor,
     super.key,
@@ -612,24 +603,16 @@ class UserAvatar extends StatelessWidget {
         shape: BoxShape.circle,
         color: p.s2,
         border: ring ? Border.all(color: ringColor ?? p.bg, width: 2) : null,
-        image: imageUrl != null
-            ? DecorationImage(
-                image: CachedNetworkImageProvider(imageUrl!),
-                fit: BoxFit.cover,
-              )
-            : null,
       ),
       alignment: Alignment.center,
-      child: imageUrl != null
-          ? null
-          : Text(
-              initial,
-              style: candelaType(
-                size: math.max(11, (size * .42).roundToDouble()),
-                weight: FontWeight.w500,
-                color: p.t1,
-              ),
-            ),
+      child: Text(
+        initial,
+        style: candelaType(
+          size: math.max(11, (size * .42).roundToDouble()),
+          weight: FontWeight.w500,
+          color: p.t1,
+        ),
+      ),
     );
   }
 }
@@ -672,16 +655,13 @@ class AvatarStack extends StatelessWidget {
 /// Badge level as metadata text ("Callejero, nivel 2 de 5"). No pill.
 class BadgeChip extends StatelessWidget {
   final BadgeLevel badge;
-  final bool compact;
 
-  const BadgeChip(this.badge, {this.compact = false, super.key});
+  const BadgeChip(this.badge, {super.key});
 
   @override
   Widget build(BuildContext context) {
     return Text(
-      compact
-          ? badge.label
-          : '${badge.label}, nivel ${badge.index + 1} de ${BadgeLevel.values.length}',
+      '${badge.label}, nivel ${badge.index + 1} de ${BadgeLevel.values.length}',
       style: candelaType(size: 13, color: context.palette.t2),
     );
   }
@@ -690,20 +670,14 @@ class BadgeChip extends StatelessWidget {
 /// Card for objects only (a plan, a photo). Lists use rows and hairlines.
 class AppCard extends StatelessWidget {
   final Widget child;
-  final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
-  const AppCard({
-    required this.child,
-    this.padding = const EdgeInsets.all(spacingCard),
-    this.onTap,
-    super.key,
-  });
+  const AppCard({required this.child, this.onTap, super.key});
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final card = Container(
-      padding: padding,
+      padding: const EdgeInsets.all(spacingCard),
       decoration: BoxDecoration(
         color: p.s1,
         borderRadius: BorderRadius.circular(radiusCard),
@@ -835,89 +809,58 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-String _friendlyErrorMessage(dynamic error) {
-  if (error == null) return 'Ha ocurrido un error inesperado.';
-  final errStr = error.toString().toLowerCase();
-  if (errStr.contains('socketexception') ||
-      errStr.contains('connection refused') ||
-      errStr.contains('connection closed') ||
-      errStr.contains('clientexception') ||
-      errStr.contains('failed host lookup') ||
-      errStr.contains('network is unreachable')) {
-    return 'No pudimos conectar con Candela. Revisa tu conexión a internet o intenta de nuevo.';
-  }
-  if (errStr.contains('timeout')) {
-    return 'La respuesta tardó demasiado. Por favor, intenta de nuevo.';
-  }
-  if (errStr.contains('401') || errStr.contains('unauthorized')) {
-    return 'Tu sesión ha expirado. Por favor, inicia sesión nuevamente.';
-  }
-  if (errStr.contains('404') || errStr.contains('not found')) {
-    return 'No pudimos encontrar la información solicitada.';
-  }
-  if (errStr.contains('500') || errStr.contains('server error')) {
-    return 'El servidor tuvo un problema temporal. Intenta en un momento.';
-  }
-  final raw = error.toString().replaceFirst('Exception: ', '').trim();
-  if (raw.isNotEmpty &&
-      !raw.contains('\n') &&
-      !raw.contains('ClientException') &&
-      !raw.contains('Instance of')) {
-    return raw;
-  }
-  return 'Ha ocurrido un problema al obtener los datos. Intenta nuevamente.';
-}
+String _friendlyErrorMessage(Object? error) => error is ApiException
+    ? error.message
+    : 'Ha ocurrido un problema al obtener los datos. Intenta nuevamente.';
 
 class AsyncView<T> extends StatelessWidget {
-  final Future<T> future;
+  final AsyncValue<T> value;
   final Widget Function(T data) builder;
   final String errorTitle;
   final Widget? loading;
   final VoidCallback? onRetry;
-  final String retryLabel;
 
   const AsyncView({
-    required this.future,
+    required this.value,
     required this.builder,
     this.errorTitle = 'No se pudo cargar',
     this.loading,
     this.onRetry,
-    this.retryLabel = 'Reintentar',
     super.key,
   });
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<T>(
-      future: future,
-      builder: (context, snap) {
-        if (snap.connectionState == ConnectionState.waiting) {
-          return loading ?? const CandelaLoader.centered();
-        }
-        if (snap.hasError) {
-          return EmptyState(
-            icon: Icons.cloud_off_outlined,
-            title: errorTitle,
-            message: _friendlyErrorMessage(snap.error),
-            action: onRetry != null
-                ? CandelaButton(
-                    label: retryLabel,
-                    icon: Icons.refresh_rounded,
-                    kind: ButtonKind.secondary,
-                    height: 40,
-                    expand: false,
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      onRetry!();
-                    },
-                  )
-                : null,
-          );
-        }
-        return builder(snap.data as T);
-      },
-    );
+    return switch (value) {
+      AsyncValue(:final value?) => builder(value),
+      AsyncValue(isLoading: true) => loading ?? const CandelaLoader(),
+      AsyncValue(:final error) => _errorState(error),
+    };
   }
+
+  Widget _errorState(Object? error) => EmptyState(
+    icon: Icons.cloud_off_outlined,
+    title: errorTitle,
+    message: _friendlyErrorMessage(error),
+    action: onRetry != null
+        ? CandelaButton(
+            label: 'Reintentar',
+            icon: Icons.refresh_rounded,
+            kind: ButtonKind.secondary,
+            height: 40,
+            expand: false,
+            onTap: () {
+              HapticFeedback.lightImpact();
+              onRetry!();
+            },
+          )
+        : null,
+  );
+}
+
+String goingLabel(int count) {
+  final n = count < 1 ? 1 : count;
+  return n == 1 ? '1 va' : '$n van';
 }
 
 /// An open plan the user can join, shared by the map's plan sheet and the
@@ -934,11 +877,6 @@ class OpenPlanCard extends StatelessWidget {
     super.key,
   });
 
-  static String _goingLabel(int count) {
-    final n = count < 1 ? 1 : count;
-    return n == 1 ? '1 va' : '$n van';
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -950,7 +888,7 @@ class OpenPlanCard extends StatelessWidget {
     final details = [
       if (showPlace && !plan.isMine) 'Con @${plan.creator.username}',
       if (showPlace && plan.isMine) plan.placeName,
-      _goingLabel(plan.participantCount),
+      goingLabel(plan.participantCount),
       countdownLabel(plan.timeLeft),
     ].join(' · ');
     return AppCard(
@@ -1014,6 +952,75 @@ void showToast(BuildContext context, String message) {
   );
 }
 
-class SlideRightRoute<T> extends CupertinoPageRoute<T> {
-  SlideRightRoute({required super.builder});
+Future<bool> confirmDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+  bool destructive = false,
+}) async {
+  final confirmed = await showAdaptiveDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog.adaptive(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancelar'),
+        ),
+        TextButton(
+          style: destructive
+              ? TextButton.styleFrom(foregroundColor: ctx.palette.red)
+              : null,
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return confirmed == true;
+}
+
+class CandelaSearchField extends StatelessWidget {
+  final TextEditingController controller;
+  final String hint;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final bool autofocus;
+
+  const CandelaSearchField({
+    required this.controller,
+    required this.hint,
+    required this.onChanged,
+    this.onSubmitted,
+    this.autofocus = false,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return SizedBox(
+      height: 44,
+      child: TextField(
+        controller: controller,
+        autofocus: autofocus,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+        textInputAction: TextInputAction.search,
+        style: candelaType(size: 15, color: p.t1),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: candelaType(size: 15, color: p.t3),
+          prefixIcon: Icon(Icons.search_rounded, size: 18, color: p.t3),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radiusMedium),
+            borderSide: BorderSide(color: p.line),
+          ),
+        ),
+      ),
+    );
+  }
 }

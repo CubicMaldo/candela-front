@@ -34,6 +34,8 @@ ApiException apiExceptionFor(int statusCode, Object? data) => ApiException(
   message:
       _serverError(data) ??
       switch (statusCode) {
+        0 =>
+          'No pudimos conectar con Candela. Revisa tu conexión a internet o intenta de nuevo.',
         401 => 'Correo o contraseña incorrectos.',
         403 =>
           'Tu cuenta está suspendida. Escríbenos si crees que es un error.',
@@ -213,6 +215,4 @@ class ApiClient {
 
   static Map<String, dynamic> asMap(dynamic j) =>
       (j as Map).cast<String, dynamic>();
-
-  static int intOf(Object? v) => (v as num?)?.toInt() ?? 0;
 }

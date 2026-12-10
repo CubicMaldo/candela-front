@@ -37,16 +37,8 @@ class FeedApi {
     );
   }
 
-  Future<List<CheckInEvent>> getEventFeed(
-    String placeId, {
-    String? cursor,
-    int limit = 20,
-  }) async {
-    final query = StringBuffer('?limit=$limit');
-    if (cursor != null) {
-      query.write('&before=${Uri.encodeQueryComponent(cursor)}');
-    }
-    final j = await _api.get('/api/places/$placeId/feed$query');
+  Future<List<CheckInEvent>> getEventFeed(String placeId) async {
+    final j = await _api.get('/api/places/$placeId/feed?limit=20');
     final m = ApiClient.asMap(j);
     return (m['events'] as List? ?? const [])
         .map((e) => CheckInEvent.fromJson(e as Map<String, dynamic>))

@@ -13,12 +13,9 @@ Place _place(String id, {bool active = false, int people = 0}) => Place(
   category: 'BAR',
   lat: 10.9,
   lon: -74.8,
-  geofenceMeters: 50,
-  isVerified: true,
   isActive: active,
   isFollowed: false,
   activeCheckinsCount: people,
-  followerCount: 0,
 );
 
 OpenPlan _plan(String planId, String placeId) => OpenPlan.fromJson({

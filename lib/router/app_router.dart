@@ -9,11 +9,9 @@ import '../app/friends_screen.dart';
 import '../app/history_screen.dart';
 import '../app/home_shell.dart';
 import '../app/map/map_screen.dart';
-import '../app/place_sheet.dart';
 import '../app/plans_screen.dart';
 import '../app/profile_screen.dart';
 import '../app/settings_screen.dart';
-import '../app/user_profile_sheet.dart';
 import '../app/widgets.dart' show CandelaLoader;
 import '../auth/google_complete_screen.dart';
 import '../auth/join_screen.dart';
@@ -51,20 +49,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       _slide(
         Routes.checkin,
         (state) => CheckInScreen(initialPlace: state.extra as Place?),
-      ),
-      _slide(
-        Routes.place,
-        (state) =>
-            PlaceDetailScreen(placeId: state.pathParameters['placeId']!),
-      ),
-      _slide(
-        Routes.plan,
-        (state) => PlanDetailScreen(planId: state.pathParameters['planId']!),
-      ),
-      _slide(
-        Routes.user,
-        (state) =>
-            UserProfileScreen(username: state.pathParameters['username']!),
       ),
       _slide(Routes.friends, (_) => const FriendsScreen()),
       _slide(Routes.history, (_) => const CheckInHistoryScreen()),

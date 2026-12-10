@@ -65,11 +65,6 @@ class PlansApi {
         .toList();
   }
 
-  Future<Plan> getPlanById(String planId) async {
-    final j = await _api.get('/api/plans/$planId');
-    return Plan.fromJson(ApiClient.asMap(j));
-  }
-
   Future<Plan> acceptPlan(String planId) async {
     final j = await _api.post('/api/plans/$planId/accept');
     return Plan.fromJson(ApiClient.asMap(j));

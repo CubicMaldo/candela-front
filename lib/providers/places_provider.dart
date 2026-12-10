@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../config.dart';
 import '../models.dart';
@@ -21,7 +22,7 @@ class UserLocation {
   final bool isFallback;
 }
 
-final userLocationProvider = FutureProvider<UserLocation>((ref) async {
+final userLocationProvider = FutureProvider.autoDispose<UserLocation>((ref) async {
   final position = await LocationService.getCurrentPosition();
   return position == null
       ? const UserLocation.fallback()
@@ -36,11 +37,11 @@ class SelectedCategory extends Notifier<String?> {
 }
 
 /// Raw `Place.category` value of the active map chip; null means all.
-final selectedCategoryProvider = NotifierProvider<SelectedCategory, String?>(
+final selectedCategoryProvider = NotifierProvider.autoDispose<SelectedCategory, String?>(
   SelectedCategory.new,
 );
 
-final nearbyPlacesProvider = FutureProvider<List<Place>>((ref) async {
+final nearbyPlacesProvider = FutureProvider.autoDispose<List<Place>>((ref) async {
   final location = await ref.watch(userLocationProvider.future);
   final cancelToken = CancelToken();
   ref.onDispose(cancelToken.cancel);
@@ -55,7 +56,7 @@ final nearbyPlacesProvider = FutureProvider<List<Place>>((ref) async {
 
 /// [nearbyPlacesProvider] narrowed to [selectedCategoryProvider]; switching
 /// chips re-filters the loaded list without another request.
-final filteredPlacesProvider = Provider<AsyncValue<List<Place>>>((ref) {
+final filteredPlacesProvider = Provider.autoDispose<AsyncValue<List<Place>>>((ref) {
   final category = ref.watch(selectedCategoryProvider);
   return ref
       .watch(nearbyPlacesProvider)
@@ -66,6 +67,24 @@ final filteredPlacesProvider = Provider<AsyncValue<List<Place>>>((ref) {
       );
 });
 
-final placeDetailProvider = FutureProvider.family<Place, String>(
+final placeDetailProvider = FutureProvider.autoDispose.family<Place, String>(
   (ref, placeId) => ref.watch(placesApiProvider).getPlaceDetail(placeId),
+);
+
+final placeEventsProvider = FutureProvider.autoDispose
+    .family<List<CheckInEvent>, String>(
+      (ref, placeId) => ref.watch(feedApiProvider).getEventFeed(placeId),
+    );
+
+final checkInPlacesProvider = FutureProvider.autoDispose<(List<Place>, Position?)>(
+  (ref) async {
+    final position = await LocationService.getCurrentPosition();
+    final places = await ref
+        .watch(placesApiProvider)
+        .getNearbyPlaces(
+          lat: position?.latitude ?? fallbackLat,
+          lon: position?.longitude ?? fallbackLon,
+        );
+    return (places, position);
+  },
 );

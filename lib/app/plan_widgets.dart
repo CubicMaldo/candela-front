@@ -42,13 +42,13 @@ Future<void> _cancelPlan(BuildContext context, Plan plan) => _runPlanMutation(
 );
 
 class _PlanList extends StatelessWidget {
-  final Future<MyPlans> future;
+  final AsyncValue<MyPlans> value;
   final bool received;
   final Future<void> Function() onRefresh;
   final VoidCallback onPropose;
 
   const _PlanList({
-    required this.future,
+    required this.value,
     required this.received,
     required this.onRefresh,
     required this.onPropose,
@@ -57,7 +57,7 @@ class _PlanList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AsyncView<MyPlans>(
-      future: future,
+      value: value,
       errorTitle: 'No se pudieron cargar los planes',
       loading: const ListSkeleton(),
       builder: (mine) {
@@ -113,12 +113,12 @@ class _PlanList extends StatelessWidget {
 }
 
 class _OpenPlanList extends StatelessWidget {
-  final Future<List<OpenPlan>> future;
+  final AsyncValue<List<OpenPlan>> value;
   final ValueChanged<OpenPlan> onJoin;
   final Future<void> Function() onRefresh;
 
   const _OpenPlanList({
-    required this.future,
+    required this.value,
     required this.onJoin,
     required this.onRefresh,
   });
@@ -126,7 +126,7 @@ class _OpenPlanList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AsyncView<List<OpenPlan>>(
-      future: future,
+      value: value,
       errorTitle: 'No se pudieron cargar los planes cercanos',
       loading: const ListSkeleton(),
       builder: (plans) {
@@ -177,7 +177,7 @@ class _PlanCard extends StatelessWidget {
   const _PlanCard({required this.plan, required this.received});
 
   static String _who(Plan plan, bool received) {
-    if (plan.isOpen) return _peopleGoingLabel(plan.participantCount);
+    if (plan.isOpen) return 'Plan abierto · ${goingLabel(plan.participantCount)}';
     final other = received ? plan.creator : plan.target;
     return received && plan.status == PlanStatus.pending
         ? 'Te invitó @${other?.username ?? '—'}'
@@ -267,11 +267,6 @@ class _PlanCard extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static String _peopleGoingLabel(int count) {
-    final n = count < 1 ? 1 : count;
-    return n == 1 ? 'Plan abierto · 1 va' : 'Plan abierto · $n van';
   }
 
   void _showDetail(BuildContext context) {
@@ -395,94 +390,6 @@ class _PlanDetailBody extends StatelessWidget {
         ),
       ],
     );
-  }
-}
-
-/// A single plan at `/plans/:planId`, with the actions its state allows.
-class PlanDetailScreen extends ConsumerWidget {
-  final String planId;
-  const PlanDetailScreen({required this.planId, super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const ScreenHeader(title: 'Plan', showBack: true),
-            Expanded(
-              child: AsyncView<Plan>(
-                future: ref.watch(planDetailProvider(planId).future),
-                errorTitle: 'No se pudo cargar el plan',
-                loading: const ListSkeleton(),
-                onRetry: () => ref.invalidate(planDetailProvider(planId)),
-                builder: (plan) => ListView(
-                  padding: const EdgeInsets.fromLTRB(
-                    spacingScreen,
-                    8,
-                    spacingScreen,
-                    24,
-                  ),
-                  children: [
-                    _PlanDetailBody(
-                      plan: plan,
-                      received: plan.role != 'creator',
-                    ),
-                    const SizedBox(height: 24),
-                    ..._actions(context, plan),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  static List<Widget> _actions(BuildContext context, Plan plan) {
-    if (plan.status != PlanStatus.pending) return const [];
-    if (plan.role == 'creator') {
-      return [
-        CandelaButton(
-          label: 'Cancelar plan',
-          kind: ButtonKind.secondary,
-          onTap: () => _cancelPlan(context, plan),
-        ),
-      ];
-    }
-    if (plan.myStatus == 'INVITED') {
-      return [
-        Row(
-          children: [
-            Expanded(
-              child: CandelaButton(
-                label: 'Declinar',
-                kind: ButtonKind.secondary,
-                onTap: () => _declinePlan(context, plan),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: CandelaButton(
-                label: 'Aceptar',
-                onTap: () => _acceptPlan(context, plan),
-              ),
-            ),
-          ],
-        ),
-      ];
-    }
-    if (plan.isOpen && plan.myStatus.isEmpty) {
-      return [
-        CandelaButton(
-          label: 'Unirme',
-          onTap: () => _joinPlan(context, plan.planId, plan.place.name),
-        ),
-      ];
-    }
-    return const [];
   }
 }
 

@@ -7,8 +7,6 @@ import '../services/auth_service.dart';
 import '../app/widgets.dart' show CandelaBackButton, CandelaButton;
 import 'widgets.dart';
 
-const _underageMessage = 'Debes ser mayor de 18 años para usar Candela.';
-
 class JoinScreen extends ConsumerStatefulWidget {
   const JoinScreen({super.key});
 
@@ -20,9 +18,6 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
   final _usernameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  final _usernameFocus = FocusNode();
-  final _emailFocus = FocusNode();
-  final _passwordFocus = FocusNode();
 
   DateTime? _birthDate;
   bool _obscure = true;
@@ -34,9 +29,6 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
     _usernameCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
-    _usernameFocus.dispose();
-    _emailFocus.dispose();
-    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -47,36 +39,11 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
       _birthDate != null &&
       !_loading;
 
-  int _ageOf(DateTime birthDate) {
-    final now = DateTime.now();
-    var age = now.year - birthDate.year;
-    if (now.month < birthDate.month ||
-        (now.month == birthDate.month && now.day < birthDate.day)) {
-      age--;
-    }
-    return age;
-  }
-
-  String _formatBirthDate(DateTime d) =>
-      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
-  Future<void> _pickBirthDate() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime(now.year - 18, now.month, now.day),
-      firstDate: DateTime(now.year - 100),
-      lastDate: now,
-      builder: (ctx, child) => Theme(data: CandleTheme.dark(), child: child!),
-    );
-    if (picked != null) setState(() => _birthDate = picked);
-  }
-
   Future<void> _submit() async {
     if (!_canSubmit) return;
     final birthDate = _birthDate!;
-    if (_ageOf(birthDate) < 18) {
-      setState(() => _error = _underageMessage);
+    if (!isAdult(birthDate)) {
+      setState(() => _error = underageMessage);
       return;
     }
     setState(() {
@@ -90,7 +57,7 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
             email: _emailCtrl.text.trim(),
             username: _usernameCtrl.text.trim(),
             password: _passwordCtrl.text,
-            birthDate: _formatBirthDate(birthDate),
+            birthDate: formatBirthDate(birthDate),
           );
       await ref.read(authProvider.notifier).setAuthenticated(result);
     } on ApiException catch (e) {
@@ -111,7 +78,6 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
       AlwaysNight(child: Builder(builder: _build));
 
   Widget _build(BuildContext context) {
-    final birthDate = _birthDate;
     return Scaffold(
       resizeToAvoidBottomInset: true,
       body: SafeArea(
@@ -146,7 +112,6 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
                         label: 'Nombre de usuario',
                         hint: 'tu_usuario',
                         controller: _usernameCtrl,
-                        focusNode: _usernameFocus,
                         keyboardType: TextInputType.text,
                       ),
                       const SizedBox(height: spacingCardGap),
@@ -154,7 +119,6 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
                         label: 'Correo electrónico',
                         hint: 'tucorreo@email.com',
                         controller: _emailCtrl,
-                        focusNode: _emailFocus,
                         keyboardType: TextInputType.emailAddress,
                       ),
                       const SizedBox(height: spacingCardGap),
@@ -162,7 +126,6 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
                         label: 'Contraseña',
                         hint: 'Al menos 8 caracteres',
                         controller: _passwordCtrl,
-                        focusNode: _passwordFocus,
                         obscureText: _obscure,
                         keyboardType: TextInputType.visiblePassword,
                         suffixIcon: GestureDetector(
@@ -177,21 +140,9 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
                         ),
                       ),
                       const SizedBox(height: spacingCardGap),
-                      CandelaTextField(
-                        label: 'Fecha de nacimiento',
-                        hint: 'AAAA-MM-DD',
-                        controller: TextEditingController(
-                          text: birthDate == null
-                              ? ''
-                              : _formatBirthDate(birthDate),
-                        ),
-                        readOnly: true,
-                        onTap: _pickBirthDate,
-                        suffixIcon: Icon(
-                          Icons.calendar_today_outlined,
-                          size: 18,
-                          color: CandelaPalette.night.t2,
-                        ),
+                      BirthDateField(
+                        value: _birthDate,
+                        onChanged: (d) => setState(() => _birthDate = d),
                       ),
                       if (_error != null) ...[
                         const SizedBox(height: 16),

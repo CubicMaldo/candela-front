@@ -10,6 +10,11 @@ on:
         required: false
         default: ""
         type: string
+      google_server_client_id:
+        description: "OAuth Web Client ID para Google Sign-In (vacío oculta el botón)"
+        required: false
+        default: ""
+        type: string
       map_style_dark_url:
         description: "URL opcional de estilo MapLibre oscuro (vacío usa el estilo local)"
         required: false
@@ -74,12 +79,16 @@ jobs:
       - name: Build release APK
         env:
           API_BASE_URL: ${{ inputs.api_base_url || vars.API_BASE_URL || secrets.API_BASE_URL }}
+          GOOGLE_SERVER_CLIENT_ID: ${{ inputs.google_server_client_id || vars.GOOGLE_SERVER_CLIENT_ID }}
           MAP_STYLE_DARK_URL: ${{ inputs.map_style_dark_url || vars.MAP_STYLE_DARK_URL }}
           MAP_STYLE_LIGHT_URL: ${{ inputs.map_style_light_url || vars.MAP_STYLE_LIGHT_URL }}
         run: |
           DEFINES=()
           if [ -n "$API_BASE_URL" ]; then
             DEFINES+=(--dart-define="API_BASE_URL=$API_BASE_URL")
+          fi
+          if [ -n "$GOOGLE_SERVER_CLIENT_ID" ]; then
+            DEFINES+=(--dart-define="GOOGLE_SERVER_CLIENT_ID=$GOOGLE_SERVER_CLIENT_ID")
           fi
           if [ -n "$MAP_STYLE_DARK_URL" ]; then
             DEFINES+=(--dart-define="MAP_STYLE_DARK_URL=$MAP_STYLE_DARK_URL")
@@ -115,12 +124,16 @@ jobs:
       - name: Build iOS release (no codesign)
         env:
           API_BASE_URL: ${{ inputs.api_base_url || vars.API_BASE_URL || secrets.API_BASE_URL }}
+          GOOGLE_SERVER_CLIENT_ID: ${{ inputs.google_server_client_id || vars.GOOGLE_SERVER_CLIENT_ID }}
           MAP_STYLE_DARK_URL: ${{ inputs.map_style_dark_url || vars.MAP_STYLE_DARK_URL }}
           MAP_STYLE_LIGHT_URL: ${{ inputs.map_style_light_url || vars.MAP_STYLE_LIGHT_URL }}
         run: |
           DEFINES=()
           if [ -n "$API_BASE_URL" ]; then
             DEFINES+=(--dart-define="API_BASE_URL=$API_BASE_URL")
+          fi
+          if [ -n "$GOOGLE_SERVER_CLIENT_ID" ]; then
+            DEFINES+=(--dart-define="GOOGLE_SERVER_CLIENT_ID=$GOOGLE_SERVER_CLIENT_ID")
           fi
           if [ -n "$MAP_STYLE_DARK_URL" ]; then
             DEFINES+=(--dart-define="MAP_STYLE_DARK_URL=$MAP_STYLE_DARK_URL")

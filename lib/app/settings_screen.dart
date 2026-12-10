@@ -90,51 +90,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _confirmLogout() async {
-    final confirmed = await showAdaptiveDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog.adaptive(
-        title: const Text('Cerrar sesión'),
-        content: const Text('¿Quieres cerrar tu sesión en este dispositivo?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancelar'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Cerrar sesión'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      title: 'Cerrar sesión',
+      message: '¿Quieres cerrar tu sesión en este dispositivo?',
+      confirmLabel: 'Cerrar sesión',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     await ref.read(authProvider.notifier).signOut();
   }
 
   Future<void> _confirmDeleteAccount() async {
-    final confirmed = await showAdaptiveDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog.adaptive(
-        title: const Text('Eliminar cuenta'),
-        content: const Text(
+    final confirmed = await confirmDialog(
+      context,
+      title: 'Eliminar cuenta',
+      message:
           'Esta acción es permanente. Se eliminarán tu perfil, tus fotos, tus '
           'check-ins, tus planes y tus puntos. No se puede deshacer. '
           '¿Quieres continuar?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancelar'),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: context.palette.red),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Eliminar',
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await ref.read(authApiProvider).deleteAccount();
       await ref.read(authProvider.notifier).signOut();
@@ -215,7 +192,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final profile = ref.watch(myProfileProvider).value;
     Widget label(String t) => Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
       child: Text(t, style: candelaType(size: 13, color: p.t2)),
@@ -236,15 +212,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           children: [
             const ScreenHeader(title: 'Ajustes', showBack: true, padded: false),
             const SizedBox(height: 28),
-            if (profile != null)
-              ..._profileSections(profile, label, padded)
-            else
-              AsyncView<User>(
-                future: ref.watch(myProfileProvider.future),
-                errorTitle: 'No se pudo cargar tu perfil',
-                onRetry: () => ref.invalidate(myProfileProvider),
-                builder: (_) => const SizedBox.shrink(),
+            AsyncView<User>(
+              value: ref.watch(myProfileProvider),
+              errorTitle: 'No se pudo cargar tu perfil',
+              onRetry: () => ref.invalidate(myProfileProvider),
+              builder: (profile) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: _profileSections(profile, label, padded),
               ),
+            ),
             const SizedBox(height: 24),
             label('Apariencia'),
             Panel(

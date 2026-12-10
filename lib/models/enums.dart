@@ -9,14 +9,9 @@ enum BadgeLevel {
   final String label;
   const BadgeLevel(this.label);
 
-  static BadgeLevel from(Object? value) {
-    if (value is String) {
-      for (final b in BadgeLevel.values) {
-        if (b.label == value) return b;
-      }
-    }
-    return BadgeLevel.newcomer;
-  }
+  static BadgeLevel from(Object? value) =>
+      BadgeLevel.values.where((b) => b.label == value).firstOrNull ??
+      BadgeLevel.newcomer;
 }
 
 enum PrivacyMode {
@@ -27,14 +22,11 @@ enum PrivacyMode {
   final String raw;
   const PrivacyMode(this.raw);
 
-  static PrivacyMode from(Object? value) {
-    if (value is String) {
-      for (final p in PrivacyMode.values) {
-        if (p.raw == value.toUpperCase()) return p;
-      }
-    }
-    return PrivacyMode.friends;
-  }
+  static PrivacyMode from(Object? value) =>
+      PrivacyMode.values
+          .where((p) => value is String && p.raw == value.toUpperCase())
+          .firstOrNull ??
+      PrivacyMode.friends;
 }
 
 enum PlanStatus {
@@ -47,14 +39,11 @@ enum PlanStatus {
   final String raw;
   const PlanStatus(this.raw);
 
-  static PlanStatus from(Object? value) {
-    if (value is String) {
-      for (final s in PlanStatus.values) {
-        if (s.raw == value.toUpperCase()) return s;
-      }
-    }
-    return PlanStatus.pending;
-  }
+  static PlanStatus from(Object? value) =>
+      PlanStatus.values
+          .where((s) => value is String && s.raw == value.toUpperCase())
+          .firstOrNull ??
+      PlanStatus.pending;
 }
 
 /// Who can see and join a plan.
@@ -69,14 +58,11 @@ enum PlanVisibility {
   final String raw;
   const PlanVisibility(this.raw);
 
-  static PlanVisibility from(Object? value) {
-    if (value is String) {
-      for (final v in PlanVisibility.values) {
-        if (v.raw == value.toUpperCase()) return v;
-      }
-    }
-    return PlanVisibility.invite;
-  }
+  static PlanVisibility from(Object? value) =>
+      PlanVisibility.values
+          .where((v) => value is String && v.raw == value.toUpperCase())
+          .firstOrNull ??
+      PlanVisibility.invite;
 }
 
 DateTime parseDate(Object? v) =>

@@ -33,7 +33,9 @@ const double fallbackLon = -74.7813;
 ///  1. Create an OAuth client "Web application" → this constant + API env var.
 ///  2. Create an OAuth client "Android" with the app's package name and the
 ///     debug/release SHA-1 — no value to copy here; it authorizes the device.
-const String googleServerClientId = '';
+const String googleServerClientId = String.fromEnvironment(
+  'GOOGLE_SERVER_CLIENT_ID',
+);
 
 /// MapLibre style URLs for the map, per theme. Override per build with
 /// `--dart-define=MAP_STYLE_DARK_URL=https://...` and `MAP_STYLE_LIGHT_URL`;

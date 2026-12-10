@@ -1,28 +1,25 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:permission_handler/permission_handler.dart' as ph;
 
 import '../theme.dart';
 
 /// Wraps device location access — permissions, position fetching, and the
 /// shared "please enable location" dialog used across map and check-in flows.
 class LocationService {
+  static bool _isGranted(LocationPermission permission) =>
+      permission == LocationPermission.whileInUse ||
+      permission == LocationPermission.always;
+
   static Future<bool> requestPermission() async {
-    final status = await ph.Permission.location.status;
-    if (status.isGranted) return true;
-    if (status.isPermanentlyDenied) {
-      await ph.openAppSettings();
-      return false;
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
     }
-    final result = await ph.Permission.location.request();
-    return result.isGranted;
+    return _isGranted(permission);
   }
 
   static Future<Position?> getCurrentPosition() async {
-    final granted = await requestPermission();
-    if (!granted) return null;
+    if (!await requestPermission()) return null;
     try {
       return await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
@@ -35,45 +32,35 @@ class LocationService {
     }
   }
 
-  static Future<bool> isLocationEnabled() =>
-      Geolocator.isLocationServiceEnabled();
-
   static Future<void> showLocationDisabledDialog(BuildContext context) {
     return showDialog<void>(
       context: context,
-      builder: (context) {
-        final p = context.palette;
-        return AlertDialog(
-          backgroundColor: p.s1,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radiusSheet),
+      builder: (context) => AlertDialog(
+        title: const Text('Activa tu ubicación'),
+        content: const Text(
+          'Necesitamos tu ubicación para verificar tus check-ins y mostrarte '
+          'eventos cerca de ti.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Ahora no'),
           ),
-          title: Text(
-            'Activa tu ubicación',
-            style: candelaType(size: 17, weight: FontWeight.w500, color: p.t1),
-          ),
-          content: Text(
-            'Necesitamos tu ubicación para verificar tus check-ins y mostrarte '
-            'eventos cerca de ti.',
-            style: candelaType(size: 15, color: p.t2),
-          ),
-          actions: [
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: p.t2),
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Ahora no'),
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: context.palette.primary,
             ),
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: p.primary),
-              onPressed: () {
-                Navigator.of(context).pop();
-                Geolocator.openLocationSettings();
-              },
-              child: const Text('Abrir ajustes'),
-            ),
-          ],
-        );
-      },
+            onPressed: () async {
+              Navigator.of(context).pop();
+              final granted = _isGranted(await Geolocator.checkPermission());
+              await (granted
+                  ? Geolocator.openLocationSettings()
+                  : Geolocator.openAppSettings());
+            },
+            child: const Text('Abrir ajustes'),
+          ),
+        ],
+      ),
     );
   }
 }

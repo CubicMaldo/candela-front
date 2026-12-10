@@ -28,15 +28,9 @@ class PlacesApi {
     return Place.fromJson(ApiClient.asMap(j));
   }
 
-  Future<(bool, int)> followPlace(String placeId) async {
-    final j = await _api.post('/api/places/$placeId/follow');
-    final m = ApiClient.asMap(j);
-    return (m['following'] == true, ApiClient.intOf(m['follower_count']));
-  }
+  Future<void> followPlace(String placeId) =>
+      _api.post('/api/places/$placeId/follow');
 
-  Future<(bool, int)> unfollowPlace(String placeId) async {
-    final j = await _api.delete('/api/places/$placeId/follow');
-    final m = ApiClient.asMap(j);
-    return (m['following'] == true, ApiClient.intOf(m['follower_count']));
-  }
+  Future<void> unfollowPlace(String placeId) =>
+      _api.delete('/api/places/$placeId/follow');
 }

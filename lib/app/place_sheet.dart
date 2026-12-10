@@ -23,57 +23,6 @@ Future<void> showPlaceSheet(BuildContext context, Place place) {
   );
 }
 
-/// A place at `/places/:placeId`, with the same content as [showPlaceSheet].
-class PlaceDetailScreen extends ConsumerWidget {
-  final String placeId;
-  const PlaceDetailScreen({required this.placeId, super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final place = ref.watch(placeDetailProvider(placeId)).value;
-    return Scaffold(
-      body: SafeArea(
-        child: place != null
-            ? _PlaceBody(
-                place: place,
-                inSheet: false,
-                leading: const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: 16),
-                    child: CandelaBackButton(),
-                  ),
-                ),
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      spacingScreen,
-                      8,
-                      spacingScreen,
-                      0,
-                    ),
-                    child: CandelaBackButton(),
-                  ),
-                  Expanded(
-                    child: AsyncView<Place>(
-                      future: ref.watch(placeDetailProvider(placeId).future),
-                      errorTitle: 'No se pudo cargar el lugar',
-                      loading: const ListSkeleton(),
-                      onRetry: () =>
-                          ref.invalidate(placeDetailProvider(placeId)),
-                      builder: (_) => const SizedBox.shrink(),
-                    ),
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
-}
-
 class _PlaceSheet extends ConsumerWidget {
   final Place place;
   const _PlaceSheet({required this.place});
@@ -96,22 +45,7 @@ class _PlaceSheet extends ConsumerWidget {
             ),
             boxShadow: p.lift,
           ),
-          child: _PlaceBody(
-            place: detail,
-            inSheet: true,
-            controller: scrollController,
-            leading: Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(
-                  color: p.line2,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-          ),
+          child: _PlaceBody(place: detail, controller: scrollController),
         );
       },
     );
@@ -120,24 +54,14 @@ class _PlaceSheet extends ConsumerWidget {
 
 class _PlaceBody extends ConsumerStatefulWidget {
   final Place place;
-  final bool inSheet;
-  final ScrollController? controller;
-  final Widget leading;
-  const _PlaceBody({
-    required this.place,
-    required this.inSheet,
-    required this.leading,
-    this.controller,
-  });
+  final ScrollController controller;
+  const _PlaceBody({required this.place, required this.controller});
 
   @override
   ConsumerState<_PlaceBody> createState() => _PlaceBodyState();
 }
 
 class _PlaceBodyState extends ConsumerState<_PlaceBody> {
-  late final Future<List<CheckInEvent>> _events = ref
-      .read(feedApiProvider)
-      .getEventFeed(widget.place.placeId);
   bool _followBusy = false;
 
   Future<void> _toggleFollow() async {
@@ -164,13 +88,14 @@ class _PlaceBodyState extends ConsumerState<_PlaceBody> {
 
   void _checkIn() {
     final router = GoRouter.of(context);
-    if (widget.inSheet) Navigator.pop(context);
+    Navigator.pop(context);
     router.push(Routes.checkin, extra: widget.place);
   }
 
   @override
   Widget build(BuildContext context) {
     final place = widget.place;
+    final p = context.palette;
     return ListView(
       controller: widget.controller,
       padding: EdgeInsets.fromLTRB(
@@ -180,13 +105,26 @@ class _PlaceBodyState extends ConsumerState<_PlaceBody> {
         24 + MediaQuery.of(context).padding.bottom,
       ),
       children: [
-        widget.leading,
+        Center(
+          child: Container(
+            width: 36,
+            height: 4,
+            margin: const EdgeInsets.only(bottom: 16),
+            decoration: BoxDecoration(
+              color: p.line2,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ),
         _Header(place: place, busy: _followBusy, onFollowTap: _toggleFollow),
         if (place.liveLeft case final left?) ...[
           const SizedBox(height: 16),
           _LiveRow(people: place.activeCheckinsCount, left: left),
         ],
-        _Gallery(future: _events),
+        _Gallery(
+          value: ref.watch(placeEventsProvider(place.placeId)),
+          onRetry: () => ref.invalidate(placeEventsProvider(place.placeId)),
+        ),
         const SizedBox(height: 20),
         if (place.isActive)
           CandelaButton(
@@ -315,8 +253,9 @@ class _LiveRow extends StatelessWidget {
 }
 
 class _Gallery extends StatelessWidget {
-  final Future<List<CheckInEvent>> future;
-  const _Gallery({required this.future});
+  final AsyncValue<List<CheckInEvent>> value;
+  final VoidCallback onRetry;
+  const _Gallery({required this.value, required this.onRetry});
 
   static String _friendsHere(List<String> names) => switch (names.length) {
     1 => '${names[0]} está aquí',
@@ -328,8 +267,9 @@ class _Gallery extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return AsyncView<List<CheckInEvent>>(
-      future: future,
+      value: value,
       errorTitle: 'No se pudo cargar la actividad',
+      onRetry: onRetry,
       builder: (events) {
         final friends = <String>{
           for (final e in events)
