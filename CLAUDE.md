@@ -41,7 +41,7 @@ Networking (`lib/services/api/`, `lib/providers/network_providers.dart`):
   interceptor-free `Dio`, and retries once. Concurrent 401s share a single refresh. `account no longer active` skips the
   refresh. A failed refresh clears `TokenStorage` and calls `authProvider.expireSession()`.
 - `ApiClient(dio)` maps HTTP errors to `ApiException` with the Spanish messages. Repositories (`AuthApi`, `PlacesApi`,
-  `PlansApi`, `FeedApi`, `UsersApi`, `CheckInApi`, `MiscApi`) are instances exposed as `*ApiProvider`. Never call them statically.
+  `PlansApi`, `FeedApi`, `UsersApi`, `CheckInApi`) are instances exposed as `*ApiProvider`. Never call them statically.
 - `uploadDioProvider`: plain `Dio` without base URL or `AuthInterceptor`, used only for the presigned MinIO/S3 photo `PUT`
   (after `ApiClient.sanitizeUploadUrl`). Never add `Authorization` there; it breaks the S3 signature.
 - `TokenStorage` (`flutter_secure_storage`) is reached through `tokenStorageProvider`.
@@ -49,7 +49,7 @@ Networking (`lib/services/api/`, `lib/providers/network_providers.dart`):
 State (`lib/providers/`, Riverpod 3; `ProviderScope` has automatic retry disabled):
 - Session: `authProvider` (`AuthStatus`, `setAuthenticated` / `signOut` / `expireSession`) and `routerRefreshProvider`.
 - Domain: `userLocationProvider` (Barranquilla fallback), `selectedCategoryProvider`, `nearbyPlacesProvider` /
-  `filteredPlacesProvider`, `placeDetailProvider(id)`, `feedProvider` (paginated, `loadMore()` / `refresh()`),
+  `filteredPlacesProvider`, `placeDetailProvider(id)`, `placeEventsProvider(id)`, `checkInPlacesProvider`, `feedProvider` (paginated, `loadMore()` / `refresh()`),
   `activeFriendsProvider` (derived from the feed), `plansProvider`, `nearbyOpenPlansProvider`, `openPlansOnMapProvider`,
   `myProfileProvider`, `myCheckInsProvider`, `publicProfileProvider(username)`, `friendsProvider`.
 - Screens `ref.watch` these and call `ref.read(*ApiProvider)` only for mutations. After every mutation call the matching

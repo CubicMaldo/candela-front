@@ -70,7 +70,7 @@ lib/
 │   ├── api/                    # ApiClient + AuthInterceptor (Dio) and domain repositories
 │   ├── auth_service.dart       # TokenStorage, AuthResult, ApiException
 │   ├── google_signin_service.dart # Google SDK wrapper
-│   └── location_service.dart   # GPS position provider and permission handler
+│   └── location_service.dart   # GPS position and location permissions via geolocator
 ├── config.dart                 # Application configuration and endpoints
 ├── main.dart                   # Application entry point
 └── theme.dart                  # Typography, colors, and design tokens
@@ -99,14 +99,15 @@ Available `--dart-define` keys (all optional):
 ```json
 {
   "API_BASE_URL": "http://10.0.2.2:8080",
+  "GOOGLE_SERVER_CLIENT_ID": "",
   "MAP_STYLE_DARK_URL": "",
   "MAP_STYLE_LIGHT_URL": ""
 }
 ```
 
 - `API_BASE_URL`: API host **without** the `/api` suffix (paths add it). Defaults to `http://10.0.2.2:8080`, the Android emulator alias for your host's `localhost`; release builds must pass an `https` URL.
+- `GOOGLE_SERVER_CLIENT_ID`: Google OAuth web client ID (empty hides the Google button).
 - `MAP_STYLE_DARK_URL` / `MAP_STYLE_LIGHT_URL`: remote MapLibre style JSON. Leave empty to use the bundled `assets/map/style_night.json` / `style_day.json`. A custom style must serve the `Noto Sans Regular` glyphs used by the cluster counts.
-- The Google OAuth web client ID is the `googleServerClientId` constant in `lib/config.dart` (empty hides the Google button).
 
 The map needs iOS 15.5+ (MapLibre requirement) and Android minSdk 24.
 

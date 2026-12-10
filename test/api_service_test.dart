@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:candela_front/providers/auth_provider.dart';
 import 'package:candela_front/providers/friends_provider.dart';
@@ -71,44 +72,10 @@ const _freshSession = {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  // In-memory stand-in for flutter_secure_storage's platform channel so
-  // TokenStorage works in a pure unit test.
-  final secureStore = <String, String>{};
-  const secureChannel = MethodChannel(
-    'plugins.it_nomads.com/flutter_secure_storage',
-  );
   const storage = TokenStorage();
 
   setUp(() {
-    secureStore.clear();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(secureChannel, (call) async {
-          final args = (call.arguments as Map?)?.cast<String, dynamic>() ?? {};
-          switch (call.method) {
-            case 'write':
-              secureStore[args['key'] as String] = args['value'] as String;
-              return null;
-            case 'read':
-              return secureStore[args['key'] as String];
-            case 'delete':
-              secureStore.remove(args['key'] as String);
-              return null;
-            case 'readAll':
-              return secureStore;
-            case 'deleteAll':
-              secureStore.clear();
-              return null;
-            case 'containsKey':
-              return secureStore.containsKey(args['key'] as String);
-            default:
-              return null;
-          }
-        });
-  });
-
-  tearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(secureChannel, null);
+    FlutterSecureStorage.setMockInitialValues({});
   });
 
   group('login (unauthenticated)', () {
