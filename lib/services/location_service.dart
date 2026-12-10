@@ -38,39 +38,27 @@ class LocationService {
   static Future<void> showLocationDisabledDialog(BuildContext context) {
     return showDialog<void>(
       context: context,
-      builder: (context) {
-        final p = context.palette;
-        return AlertDialog(
-          backgroundColor: p.s1,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radiusSheet),
+      builder: (context) => AlertDialog(
+        title: const Text('Activa tu ubicación'),
+        content: const Text(
+          'Necesitamos tu ubicación para verificar tus check-ins y mostrarte '
+          'eventos cerca de ti.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Ahora no'),
           ),
-          title: Text(
-            'Activa tu ubicación',
-            style: candelaType(size: 17, weight: FontWeight.w500, color: p.t1),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: context.palette.primary),
+            onPressed: () {
+              Navigator.of(context).pop();
+              Geolocator.openLocationSettings();
+            },
+            child: const Text('Abrir ajustes'),
           ),
-          content: Text(
-            'Necesitamos tu ubicación para verificar tus check-ins y mostrarte '
-            'eventos cerca de ti.',
-            style: candelaType(size: 15, color: p.t2),
-          ),
-          actions: [
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: p.t2),
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Ahora no'),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: p.primary),
-              onPressed: () {
-                Navigator.of(context).pop();
-                Geolocator.openLocationSettings();
-              },
-              child: const Text('Abrir ajustes'),
-            ),
-          ],
-        );
-      },
+        ],
+      ),
     );
   }
 }

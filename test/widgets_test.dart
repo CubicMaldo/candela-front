@@ -4,6 +4,7 @@ import 'package:candela_front/app/checkin_screen.dart';
 import 'package:candela_front/app/feed_screen.dart';
 import 'package:candela_front/app/plans_screen.dart';
 import 'package:candela_front/app/widgets.dart';
+import 'package:candela_front/auth/widgets.dart';
 import 'package:candela_front/models.dart';
 import 'package:candela_front/theme.dart';
 
@@ -99,6 +100,24 @@ void main() {
 
         expect(find.text(entry.value), findsOneWidget);
       }
+    });
+  });
+
+  group('18+ age gate (isAdult)', () {
+    test('turns 18 today is allowed', () {
+      final today = DateTime(2026, 12, 10);
+      expect(isAdult(DateTime(2008, 12, 10), now: today), isTrue);
+    });
+
+    test('turns 18 tomorrow is rejected', () {
+      final today = DateTime(2026, 12, 10);
+      expect(isAdult(DateTime(2008, 12, 11), now: today), isFalse);
+    });
+
+    test('born on Feb 29 turns 18 on March 1 in a non-leap year', () {
+      final birth = DateTime(2008, 2, 29);
+      expect(isAdult(birth, now: DateTime(2026, 2, 28)), isFalse);
+      expect(isAdult(birth, now: DateTime(2026, 3, 1)), isTrue);
     });
   });
 }

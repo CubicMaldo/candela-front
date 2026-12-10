@@ -70,25 +70,14 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
   );
 
   Future<void> _removeFriend(FeedUser friend) async {
-    final confirmed = await showAdaptiveDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog.adaptive(
-        title: const Text('Dejar de ser amigos'),
-        content: Text('¿Quieres quitar a @${friend.username} de tus amigos?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancelar'),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: context.palette.red),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Quitar'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      title: 'Dejar de ser amigos',
+      message: '¿Quieres quitar a @${friend.username} de tus amigos?',
+      confirmLabel: 'Quitar',
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     await _socialMutation(
       (api) => api.removeFriend(friend.userId),
       'Ya no son amigos.',
@@ -158,8 +147,10 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
                   spacingScreen,
                   0,
                 ),
-                child: _SearchField(
+                child: CandelaSearchField(
                   controller: _searchCtrl,
+                  hint: 'Buscar por nombre de usuario',
+                  autofocus: true,
                   onChanged: _onSearchChanged,
                   onSubmitted: _runSearch,
                 ),
@@ -399,43 +390,6 @@ class _FriendRow extends StatelessWidget {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SearchField extends StatelessWidget {
-  final TextEditingController controller;
-  final ValueChanged<String> onChanged;
-  final ValueChanged<String> onSubmitted;
-  const _SearchField({
-    required this.controller,
-    required this.onChanged,
-    required this.onSubmitted,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return SizedBox(
-      height: 44,
-      child: TextField(
-        controller: controller,
-        autofocus: true,
-        onChanged: onChanged,
-        onSubmitted: onSubmitted,
-        textInputAction: TextInputAction.search,
-        style: candelaType(size: 15, color: p.t1),
-        decoration: InputDecoration(
-          hintText: 'Buscar por nombre de usuario',
-          hintStyle: candelaType(size: 15, color: p.t3),
-          prefixIcon: Icon(Icons.search_rounded, size: 18, color: p.t3),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(radiusMedium),
-            borderSide: BorderSide(color: p.line),
-          ),
-        ),
       ),
     );
   }

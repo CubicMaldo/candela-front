@@ -113,31 +113,11 @@ class _PlaceSelectStepState extends ConsumerState<_PlaceSelectStep> {
                   style: candelaType(size: 15, color: c.t2),
                 ),
                 const SizedBox(height: 20),
-                SizedBox(
-                  height: 44,
-                  child: TextField(
-                    controller: _searchCtrl,
-                    onChanged: (v) =>
-                        setState(() => _query = v.trim().toLowerCase()),
-                    textInputAction: TextInputAction.search,
-                    style: candelaType(size: 15, color: c.t1),
-                    decoration: InputDecoration(
-                      hintText: 'Buscar un lugar',
-                      hintStyle: candelaType(size: 15, color: c.t3),
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        size: 18,
-                        color: c.t3,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(radiusMedium),
-                        borderSide: BorderSide(color: c.line),
-                      ),
-                    ),
-                  ),
+                CandelaSearchField(
+                  controller: _searchCtrl,
+                  hint: 'Buscar un lugar',
+                  onChanged: (v) =>
+                      setState(() => _query = v.trim().toLowerCase()),
                 ),
                 const SizedBox(height: 8),
                 if (list.isEmpty)

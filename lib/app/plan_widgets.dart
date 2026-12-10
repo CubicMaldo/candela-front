@@ -177,7 +177,7 @@ class _PlanCard extends StatelessWidget {
   const _PlanCard({required this.plan, required this.received});
 
   static String _who(Plan plan, bool received) {
-    if (plan.isOpen) return _peopleGoingLabel(plan.participantCount);
+    if (plan.isOpen) return 'Plan abierto · ${goingLabel(plan.participantCount)}';
     final other = received ? plan.creator : plan.target;
     return received && plan.status == PlanStatus.pending
         ? 'Te invitó @${other?.username ?? '—'}'
@@ -267,11 +267,6 @@ class _PlanCard extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static String _peopleGoingLabel(int count) {
-    final n = count < 1 ? 1 : count;
-    return n == 1 ? 'Plan abierto · 1 va' : 'Plan abierto · $n van';
   }
 
   void _showDetail(BuildContext context) {

@@ -97,14 +97,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
     };
 
     return AlertDialog(
-      backgroundColor: p.s1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(radiusSheet),
-      ),
-      title: Text(
-        'Denunciar $typeLabel',
-        style: candelaType(size: 17, weight: FontWeight.w500, color: p.t1),
-      ),
+      title: Text('Denunciar $typeLabel'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

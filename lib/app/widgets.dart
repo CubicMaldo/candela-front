@@ -862,6 +862,11 @@ class AsyncView<T> extends StatelessWidget {
   }
 }
 
+String goingLabel(int count) {
+  final n = count < 1 ? 1 : count;
+  return n == 1 ? '1 va' : '$n van';
+}
+
 /// An open plan the user can join, shared by the map's plan sheet and the
 /// Plans tab's "Cerca" list. The user's own plans show "Tuyo" instead of the
 /// join button, since the API rejects joining your own plan.
@@ -876,11 +881,6 @@ class OpenPlanCard extends StatelessWidget {
     super.key,
   });
 
-  static String _goingLabel(int count) {
-    final n = count < 1 ? 1 : count;
-    return n == 1 ? '1 va' : '$n van';
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -892,7 +892,7 @@ class OpenPlanCard extends StatelessWidget {
     final details = [
       if (showPlace && !plan.isMine) 'Con @${plan.creator.username}',
       if (showPlace && plan.isMine) plan.placeName,
-      _goingLabel(plan.participantCount),
+      goingLabel(plan.participantCount),
       countdownLabel(plan.timeLeft),
     ].join(' · ');
     return AppCard(
@@ -954,4 +954,77 @@ void showToast(BuildContext context, String message) {
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(content: Text(message), margin: const EdgeInsets.all(16)),
   );
+}
+
+Future<bool> confirmDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+  bool destructive = false,
+}) async {
+  final confirmed = await showAdaptiveDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog.adaptive(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancelar'),
+        ),
+        TextButton(
+          style: destructive
+              ? TextButton.styleFrom(foregroundColor: ctx.palette.red)
+              : null,
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return confirmed == true;
+}
+
+class CandelaSearchField extends StatelessWidget {
+  final TextEditingController controller;
+  final String hint;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final bool autofocus;
+
+  const CandelaSearchField({
+    required this.controller,
+    required this.hint,
+    required this.onChanged,
+    this.onSubmitted,
+    this.autofocus = false,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return SizedBox(
+      height: 44,
+      child: TextField(
+        controller: controller,
+        autofocus: autofocus,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+        textInputAction: TextInputAction.search,
+        style: candelaType(size: 15, color: p.t1),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: candelaType(size: 15, color: p.t3),
+          prefixIcon: Icon(Icons.search_rounded, size: 18, color: p.t3),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radiusMedium),
+            borderSide: BorderSide(color: p.line),
+          ),
+        ),
+      ),
+    );
+  }
 }

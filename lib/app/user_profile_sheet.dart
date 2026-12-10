@@ -44,35 +44,17 @@ class _UserProfileBodyState extends ConsumerState<_UserProfileBody> {
 
   Future<void> _toggleBlock(PublicProfile profile) async {
     final willBlock = !_blocked;
-    final confirmed = await showAdaptiveDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        final palette = ctx.palette;
-        return AlertDialog.adaptive(
-          title: Text(willBlock ? 'Bloquear usuario' : 'Desbloquear usuario'),
-          content: Text(
-            willBlock
-                ? '¿Seguro que quieres bloquear a @${profile.username}? Ya no podrán ver tu actividad ni interactuar.'
-                : '¿Quieres desbloquear a @${profile.username}?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: willBlock ? palette.red : palette.primary,
-              ),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(willBlock ? 'Bloquear' : 'Desbloquear'),
-            ),
-          ],
-        );
-      },
+    final confirmed = await confirmDialog(
+      context,
+      title: willBlock ? 'Bloquear usuario' : 'Desbloquear usuario',
+      message: willBlock
+          ? '¿Seguro que quieres bloquear a @${profile.username}? Ya no podrán ver tu actividad ni interactuar.'
+          : '¿Quieres desbloquear a @${profile.username}?',
+      confirmLabel: willBlock ? 'Bloquear' : 'Desbloquear',
+      destructive: willBlock,
     );
 
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     final container = ProviderScope.containerOf(context, listen: false);
     HapticFeedback.lightImpact();
     try {
