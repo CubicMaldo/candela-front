@@ -42,13 +42,13 @@ Future<void> _cancelPlan(BuildContext context, Plan plan) => _runPlanMutation(
 );
 
 class _PlanList extends StatelessWidget {
-  final Future<MyPlans> future;
+  final AsyncValue<MyPlans> value;
   final bool received;
   final Future<void> Function() onRefresh;
   final VoidCallback onPropose;
 
   const _PlanList({
-    required this.future,
+    required this.value,
     required this.received,
     required this.onRefresh,
     required this.onPropose,
@@ -57,7 +57,7 @@ class _PlanList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AsyncView<MyPlans>(
-      future: future,
+      value: value,
       errorTitle: 'No se pudieron cargar los planes',
       loading: const ListSkeleton(),
       builder: (mine) {
@@ -113,12 +113,12 @@ class _PlanList extends StatelessWidget {
 }
 
 class _OpenPlanList extends StatelessWidget {
-  final Future<List<OpenPlan>> future;
+  final AsyncValue<List<OpenPlan>> value;
   final ValueChanged<OpenPlan> onJoin;
   final Future<void> Function() onRefresh;
 
   const _OpenPlanList({
-    required this.future,
+    required this.value,
     required this.onJoin,
     required this.onRefresh,
   });
@@ -126,7 +126,7 @@ class _OpenPlanList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AsyncView<List<OpenPlan>>(
-      future: future,
+      value: value,
       errorTitle: 'No se pudieron cargar los planes cercanos',
       loading: const ListSkeleton(),
       builder: (plans) {

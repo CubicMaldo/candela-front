@@ -62,9 +62,6 @@ class _PlaceBody extends ConsumerStatefulWidget {
 }
 
 class _PlaceBodyState extends ConsumerState<_PlaceBody> {
-  late final Future<List<CheckInEvent>> _events = ref
-      .read(feedApiProvider)
-      .getEventFeed(widget.place.placeId);
   bool _followBusy = false;
 
   Future<void> _toggleFollow() async {
@@ -124,7 +121,10 @@ class _PlaceBodyState extends ConsumerState<_PlaceBody> {
           const SizedBox(height: 16),
           _LiveRow(people: place.activeCheckinsCount, left: left),
         ],
-        _Gallery(future: _events),
+        _Gallery(
+          value: ref.watch(placeEventsProvider(place.placeId)),
+          onRetry: () => ref.invalidate(placeEventsProvider(place.placeId)),
+        ),
         const SizedBox(height: 20),
         if (place.isActive)
           CandelaButton(
@@ -253,8 +253,9 @@ class _LiveRow extends StatelessWidget {
 }
 
 class _Gallery extends StatelessWidget {
-  final Future<List<CheckInEvent>> future;
-  const _Gallery({required this.future});
+  final AsyncValue<List<CheckInEvent>> value;
+  final VoidCallback onRetry;
+  const _Gallery({required this.value, required this.onRetry});
 
   static String _friendsHere(List<String> names) => switch (names.length) {
     1 => '${names[0]} está aquí',
@@ -266,8 +267,9 @@ class _Gallery extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return AsyncView<List<CheckInEvent>>(
-      future: future,
+      value: value,
       errorTitle: 'No se pudo cargar la actividad',
+      onRetry: onRetry,
       builder: (events) {
         final friends = <String>{
           for (final e in events)

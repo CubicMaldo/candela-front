@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../theme.dart';
 import '../models.dart';
 import '../services/auth_service.dart';
@@ -813,14 +814,14 @@ String _friendlyErrorMessage(Object? error) => error is ApiException
     : 'Ha ocurrido un problema al obtener los datos. Intenta nuevamente.';
 
 class AsyncView<T> extends StatelessWidget {
-  final Future<T> future;
+  final AsyncValue<T> value;
   final Widget Function(T data) builder;
   final String errorTitle;
   final Widget? loading;
   final VoidCallback? onRetry;
 
   const AsyncView({
-    required this.future,
+    required this.value,
     required this.builder,
     this.errorTitle = 'No se pudo cargar',
     this.loading,
@@ -830,36 +831,31 @@ class AsyncView<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<T>(
-      future: future,
-      builder: (context, snap) {
-        if (snap.connectionState == ConnectionState.waiting) {
-          return loading ?? const CandelaLoader();
-        }
-        if (snap.hasError) {
-          return EmptyState(
-            icon: Icons.cloud_off_outlined,
-            title: errorTitle,
-            message: _friendlyErrorMessage(snap.error),
-            action: onRetry != null
-                ? CandelaButton(
-                    label: 'Reintentar',
-                    icon: Icons.refresh_rounded,
-                    kind: ButtonKind.secondary,
-                    height: 40,
-                    expand: false,
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      onRetry!();
-                    },
-                  )
-                : null,
-          );
-        }
-        return builder(snap.data as T);
-      },
-    );
+    return switch (value) {
+      AsyncValue(:final value?) => builder(value),
+      AsyncValue(isLoading: true) => loading ?? const CandelaLoader(),
+      AsyncValue(:final error) => _errorState(error),
+    };
   }
+
+  Widget _errorState(Object? error) => EmptyState(
+    icon: Icons.cloud_off_outlined,
+    title: errorTitle,
+    message: _friendlyErrorMessage(error),
+    action: onRetry != null
+        ? CandelaButton(
+            label: 'Reintentar',
+            icon: Icons.refresh_rounded,
+            kind: ButtonKind.secondary,
+            height: 40,
+            expand: false,
+            onTap: () {
+              HapticFeedback.lightImpact();
+              onRetry!();
+            },
+          )
+        : null,
+  );
 }
 
 String goingLabel(int count) {

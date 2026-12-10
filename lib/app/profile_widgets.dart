@@ -237,13 +237,13 @@ class _RankingRowState extends ConsumerState<_RankingRow> {
 }
 
 class _RecentCheckIns extends StatelessWidget {
-  final Future<List<MyCheckIn>> future;
-  const _RecentCheckIns({required this.future});
+  final AsyncValue<List<MyCheckIn>> value;
+  const _RecentCheckIns({required this.value});
 
   @override
   Widget build(BuildContext context) {
     return AsyncView<List<MyCheckIn>>(
-      future: future,
+      value: value,
       errorTitle: 'No se pudo cargar tu historial',
       builder: (events) {
         if (events.isEmpty) {

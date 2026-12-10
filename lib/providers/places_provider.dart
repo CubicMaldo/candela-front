@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../config.dart';
 import '../models.dart';
@@ -68,4 +69,22 @@ final filteredPlacesProvider = Provider.autoDispose<AsyncValue<List<Place>>>((re
 
 final placeDetailProvider = FutureProvider.autoDispose.family<Place, String>(
   (ref, placeId) => ref.watch(placesApiProvider).getPlaceDetail(placeId),
+);
+
+final placeEventsProvider = FutureProvider.autoDispose
+    .family<List<CheckInEvent>, String>(
+      (ref, placeId) => ref.watch(feedApiProvider).getEventFeed(placeId),
+    );
+
+final checkInPlacesProvider = FutureProvider.autoDispose<(List<Place>, Position?)>(
+  (ref) async {
+    final position = await LocationService.getCurrentPosition();
+    final places = await ref
+        .watch(placesApiProvider)
+        .getNearbyPlaces(
+          lat: position?.latitude ?? fallbackLat,
+          lon: position?.longitude ?? fallbackLon,
+        );
+    return (places, position);
+  },
 );

@@ -47,18 +47,15 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final page = ref.watch(feedProvider).value;
     return SafeArea(
       bottom: false,
-      child: page != null
-          ? _buildFeed(context, page)
-          : AsyncView<FeedPage>(
-              future: ref.watch(feedProvider.future),
-              errorTitle: 'No se pudo cargar el feed',
-              loading: const FeedSkeleton(),
-              onRetry: () => ref.invalidate(feedProvider),
-              builder: (page) => _buildFeed(context, page),
-            ),
+      child: AsyncView<FeedPage>(
+        value: ref.watch(feedProvider),
+        errorTitle: 'No se pudo cargar el feed',
+        loading: const FeedSkeleton(),
+        onRetry: () => ref.invalidate(feedProvider),
+        builder: (page) => _buildFeed(context, page),
+      ),
     );
   }
 

@@ -192,7 +192,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final profile = ref.watch(myProfileProvider).value;
     Widget label(String t) => Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
       child: Text(t, style: candelaType(size: 13, color: p.t2)),
@@ -213,15 +212,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           children: [
             const ScreenHeader(title: 'Ajustes', showBack: true, padded: false),
             const SizedBox(height: 28),
-            if (profile != null)
-              ..._profileSections(profile, label, padded)
-            else
-              AsyncView<User>(
-                future: ref.watch(myProfileProvider.future),
-                errorTitle: 'No se pudo cargar tu perfil',
-                onRetry: () => ref.invalidate(myProfileProvider),
-                builder: (_) => const SizedBox.shrink(),
+            AsyncView<User>(
+              value: ref.watch(myProfileProvider),
+              errorTitle: 'No se pudo cargar tu perfil',
+              onRetry: () => ref.invalidate(myProfileProvider),
+              builder: (profile) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: _profileSections(profile, label, padded),
               ),
+            ),
             const SizedBox(height: 24),
             label('Apariencia'),
             Panel(

@@ -115,8 +115,8 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final friends = ref.watch(friendsProvider.future);
-    final requests = ref.watch(friendsProvider).value?.incoming.length ?? 0;
+    final friends = ref.watch(friendsProvider);
+    final requests = friends.value?.incoming.length ?? 0;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -205,9 +205,9 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
     );
   }
 
-  Widget _buildFriends(Future<Friends> future) {
+  Widget _buildFriends(AsyncValue<Friends> value) {
     return AsyncView<Friends>(
-      future: future,
+      value: value,
       errorTitle: 'No se pudieron cargar tus amigos',
       loading: const ListSkeleton(),
       onRetry: () => ref.invalidate(friendsProvider),
@@ -248,9 +248,9 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
     );
   }
 
-  Widget _buildRequests(Future<Friends> future) {
+  Widget _buildRequests(AsyncValue<Friends> value) {
     return AsyncView<Friends>(
-      future: future,
+      value: value,
       errorTitle: 'No se pudieron cargar las solicitudes',
       loading: const ListSkeleton(),
       onRetry: () => ref.invalidate(friendsProvider),

@@ -63,7 +63,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
 
   @override
   Widget build(BuildContext context) {
-    final mine = ref.watch(plansProvider.future);
+    final mine = ref.watch(plansProvider);
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -102,19 +102,19 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                 controller: _tabController,
                 children: [
                   _PlanList(
-                    future: mine,
+                    value: mine,
                     received: true,
                     onRefresh: _refresh,
                     onPropose: _openCreate,
                   ),
                   _PlanList(
-                    future: mine,
+                    value: mine,
                     received: false,
                     onRefresh: _refresh,
                     onPropose: _openCreate,
                   ),
                   _OpenPlanList(
-                    future: ref.watch(nearbyOpenPlansProvider.future),
+                    value: ref.watch(nearbyOpenPlansProvider),
                     onJoin: (p) => _joinPlan(context, p.planId, p.placeName),
                     onRefresh: _refresh,
                   ),

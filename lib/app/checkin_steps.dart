@@ -24,35 +24,15 @@ class _PlaceSelectStep extends ConsumerStatefulWidget {
 }
 
 class _PlaceSelectStepState extends ConsumerState<_PlaceSelectStep> {
-  late Future<List<Place>> _places;
   final _searchCtrl = TextEditingController();
   String _query = '';
 
-  Position? _position;
-
-  @override
-  void initState() {
-    super.initState();
-    _places = _loadPlaces();
-  }
-
-  Future<List<Place>> _loadPlaces() async {
-    final position = await LocationService.getCurrentPosition();
-    if (mounted && position != null) setState(() => _position = position);
-    return ref
-        .read(placesApiProvider)
-        .getNearbyPlaces(
-          lat: position?.latitude ?? fallbackLat,
-          lon: position?.longitude ?? fallbackLon,
-        );
-  }
-
-  String? _distanceTo(Place p) => _position == null
+  static String? _distanceTo(Position? position, Place p) => position == null
       ? null
       : distanceLabel(
           Geolocator.distanceBetween(
-            _position!.latitude,
-            _position!.longitude,
+            position.latitude,
+            position.longitude,
             p.lat,
             p.lon,
           ),
@@ -69,10 +49,12 @@ class _PlaceSelectStepState extends ConsumerState<_PlaceSelectStep> {
     final c = context.palette;
     return Scaffold(
       body: SafeArea(
-        child: AsyncView<List<Place>>(
-          future: _places,
+        child: AsyncView<(List<Place>, Position?)>(
+          value: ref.watch(checkInPlacesProvider),
           errorTitle: 'No pudimos encontrar lugares',
-          builder: (places) {
+          onRetry: () => ref.invalidate(checkInPlacesProvider),
+          builder: (data) {
+            final (places, position) = data;
             var list = places.toList()
               ..sort(
                 (a, b) =>
@@ -131,7 +113,7 @@ class _PlaceSelectStepState extends ConsumerState<_PlaceSelectStep> {
                     if (i > 0) const Hairline(inset: 28),
                     PlaceRow(
                       place: list[i],
-                      distance: _distanceTo(list[i]),
+                      distance: _distanceTo(position, list[i]),
                       onTap: () => widget.onSelected(list[i]),
                     ),
                   ],
