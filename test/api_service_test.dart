@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:candela_front/models.dart';
 import 'package:candela_front/providers/auth_provider.dart';
+import 'package:candela_front/providers/friends_provider.dart';
 import 'package:candela_front/providers/network_providers.dart';
+import 'package:candela_front/providers/profile_provider.dart';
 import 'package:candela_front/services/api/api_client.dart';
 import 'package:candela_front/services/auth_service.dart';
 
@@ -603,6 +605,104 @@ void main() {
       const original = 'https://s3.amazonaws.com/bucket/photo.jpg';
       final sanitized = ApiClient.sanitizeUploadUrl(original);
       expect(sanitized, original);
+    });
+  });
+
+  group('Phase 1 regressions: errors and session isolation', () {
+    test('connection failure yields the Spanish network error message', () async {
+      final container = _container((req) {
+        throw DioException(
+          requestOptions: req,
+          type: DioExceptionType.connectionError,
+        );
+      });
+      await _signIn(container, 'tok-net');
+
+      await expectLater(
+        container.read(usersApiProvider).getMyProfile(),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 0)
+              .having(
+                (e) => e.message,
+                'message',
+                'No pudimos conectar con Candela. Revisa tu conexión a internet o intenta de nuevo.',
+              ),
+        ),
+      );
+    });
+
+    test('friendsProvider unwraps ParallelWaitError into ApiException', () async {
+      final container = _container((req) {
+        if (req.uri.path == '/api/me/friends') {
+          return (500, {'error': 'servicio de amigos caído'});
+        }
+        return (200, {'requests': <Object?>[]});
+      });
+      await _signIn(container, 'tok-friends');
+
+      await expectLater(
+        container.read(friendsProvider.future),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 500)
+              .having((e) => e.message, 'message', 'servicio de amigos caído'),
+        ),
+      );
+    });
+
+    test('after user A signs out, first read for user B has no data from A', () async {
+      var activeUser = 'A';
+      final userBCompleter = Completer<(int, Object?)>();
+      final container = _container((req) {
+        if (req.uri.path == '/api/auth/logout') return (200, {'ok': true});
+        if (req.uri.path == '/api/me') {
+          if (activeUser == 'A') {
+            return (
+              200,
+              {
+                'user_id': 'u-a',
+                'username': 'alice',
+                'email': 'a@candela.co',
+              },
+            );
+          }
+          return userBCompleter.future;
+        }
+        return (200, <String, Object?>{});
+      });
+
+      await _signIn(container, 'tok-a');
+      final subA = container.listen(myProfileProvider, (_, _) {});
+      final profileA = await container.read(myProfileProvider.future);
+      expect(profileA.username, 'alice');
+
+      // Sign out and unmount session A listeners (mirrors leaving HomeShell).
+      subA.close();
+      await container.read(authProvider.notifier).signOut();
+      await container.pump();
+
+      // Switch to user B whose /api/me response is still in flight.
+      activeUser = 'B';
+      await container
+          .read(authProvider.notifier)
+          .setAuthenticated(
+            const AuthResult(
+              token: 'tok-b',
+              refreshToken: 'ref-b',
+              user: {'user_id': 'u-b', 'username': 'bob'},
+            ),
+          );
+      final subB = container.listen(myProfileProvider, (_, _) {});
+      expect(container.read(myProfileProvider).value, isNull);
+
+      userBCompleter.complete((
+        200,
+        {'user_id': 'u-b', 'username': 'bob', 'email': 'b@candela.co'},
+      ));
+      final profileB = await container.read(myProfileProvider.future);
+      expect(profileB.username, 'bob');
+      subB.close();
     });
   });
 }

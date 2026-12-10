@@ -47,13 +47,13 @@ class FeedNotifier extends AsyncNotifier<FeedPage> {
   }
 }
 
-final feedProvider = AsyncNotifierProvider<FeedNotifier, FeedPage>(
+final feedProvider = AsyncNotifierProvider.autoDispose<FeedNotifier, FeedPage>(
   FeedNotifier.new,
 );
 
 /// Friends with a live check-in, one entry each, most recent first. There is
 /// no dedicated endpoint, so it is derived from the feed.
-final activeFriendsProvider = FutureProvider<List<CheckInEvent>>((ref) async {
+final activeFriendsProvider = FutureProvider.autoDispose<List<CheckInEvent>>((ref) async {
   final page = await ref.watch(feedProvider.future);
   final seen = <String>{};
   return [

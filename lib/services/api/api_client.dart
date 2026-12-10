@@ -34,6 +34,8 @@ ApiException apiExceptionFor(int statusCode, Object? data) => ApiException(
   message:
       _serverError(data) ??
       switch (statusCode) {
+        0 =>
+          'No pudimos conectar con Candela. Revisa tu conexión a internet o intenta de nuevo.',
         401 => 'Correo o contraseña incorrectos.',
         403 =>
           'Tu cuenta está suspendida. Escríbenos si crees que es un error.',

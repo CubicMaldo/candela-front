@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import '../theme.dart';
 import '../models.dart';
+import '../services/auth_service.dart';
 
 class CandelaLoader extends StatelessWidget {
   const CandelaLoader({super.key, this.size, this.color, this.strokeWidth = 2});
@@ -835,38 +836,9 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-String _friendlyErrorMessage(dynamic error) {
-  if (error == null) return 'Ha ocurrido un error inesperado.';
-  final errStr = error.toString().toLowerCase();
-  if (errStr.contains('socketexception') ||
-      errStr.contains('connection refused') ||
-      errStr.contains('connection closed') ||
-      errStr.contains('clientexception') ||
-      errStr.contains('failed host lookup') ||
-      errStr.contains('network is unreachable')) {
-    return 'No pudimos conectar con Candela. Revisa tu conexión a internet o intenta de nuevo.';
-  }
-  if (errStr.contains('timeout')) {
-    return 'La respuesta tardó demasiado. Por favor, intenta de nuevo.';
-  }
-  if (errStr.contains('401') || errStr.contains('unauthorized')) {
-    return 'Tu sesión ha expirado. Por favor, inicia sesión nuevamente.';
-  }
-  if (errStr.contains('404') || errStr.contains('not found')) {
-    return 'No pudimos encontrar la información solicitada.';
-  }
-  if (errStr.contains('500') || errStr.contains('server error')) {
-    return 'El servidor tuvo un problema temporal. Intenta en un momento.';
-  }
-  final raw = error.toString().replaceFirst('Exception: ', '').trim();
-  if (raw.isNotEmpty &&
-      !raw.contains('\n') &&
-      !raw.contains('ClientException') &&
-      !raw.contains('Instance of')) {
-    return raw;
-  }
-  return 'Ha ocurrido un problema al obtener los datos. Intenta nuevamente.';
-}
+String _friendlyErrorMessage(Object? error) => error is ApiException
+    ? error.message
+    : 'Ha ocurrido un problema al obtener los datos. Intenta nuevamente.';
 
 class AsyncView<T> extends StatelessWidget {
   final Future<T> future;
