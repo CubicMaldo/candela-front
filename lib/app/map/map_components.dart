@@ -1,164 +1,753 @@
-import 'dart:ui' show ImageFilter;
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
-import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:latlong2/latlong.dart' as ll;
+import 'package:maplibre_gl/maplibre_gl.dart' hide UserLocation;
 import '../../theme.dart';
 import '../../models.dart';
 import '../../config.dart';
+import '../../providers/places_provider.dart' show UserLocation;
 import '../widgets.dart';
 import '../place_sheet.dart';
-import 'map_screen.dart'; // for interactions and bquillaCenter
 
-// ─── Map body ─────────────────────────────────────────────────────────────────
+const placesSourceId = 'places';
+const plansSourceId = 'plans';
+const userSourceId = 'user';
+const clusterLayerId = 'places-clusters';
+const clusterCountLayerId = 'places-cluster-count';
+const quietLayerId = 'places-quiet';
+const activeLayerId = 'places-active';
+const badgeLayerId = 'places-plans-badge';
+const plansLayerId = 'plans-pins';
 
-class MapBody extends StatelessWidget {
-  final List<Place> places;
-  final List<OpenPlan> openPlans;
-  final MapController controller;
-  final ll.LatLng? userLatLng;
-  final void Function(List<OpenPlan>) onTapPlans;
-  const MapBody({
-    super.key,
-    required this.places,
-    required this.openPlans,
-    required this.controller,
-    required this.userLatLng,
-    required this.onTapPlans,
-  });
+/// Vector glyphs served next to the OpenFreeMap tiles. Map text drawn by
+/// MapLibre (cluster counts) cannot use the bundled Bricolage.
+const mapGlyphFont = ['Noto Sans Regular'];
 
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    // Group open plans by place so each location shows a single plan pin.
-    final plansByPlace = <String, List<OpenPlan>>{};
-    for (final p in openPlans) {
-      (plansByPlace[p.placeId] ??= []).add(p);
-    }
-    // Minimalist Carto basemaps — Positron (light) / Dark Matter (dark) — so the
-    // map follows the app theme and keeps the focus on places and events.
-    final basemap = isDark ? 'dark_all' : 'light_all';
-    final mapBackground = isDark ? candelaNight : candelaSand;
-    final cartoKeyQuery = cartoApiKey.isNotEmpty ? '?key=$cartoApiKey' : '';
-    return FlutterMap(
-      key: ValueKey('flutter_map_$basemap'),
-      mapController: controller,
-      options: MapOptions(
-        initialCenter: userLatLng ?? bquillaCenter,
-        initialZoom: userLatLng != null ? 15 : 14,
-        interactionOptions: candelaMapInteractions(),
-        backgroundColor: mapBackground,
-      ),
-      children: [
-        TileLayer(
-          key: ValueKey('tile_layer_$basemap'),
-          urlTemplate:
-              'https://{s}.basemaps.cartocdn.com/$basemap/{z}/{x}/{y}{r}.png$cartoKeyQuery',
-          subdomains: const ['a', 'b', 'c', 'd'],
-          retinaMode: RetinaMode.isHighDensity(context),
-          userAgentPackageName: 'com.candela.app',
-        ),
-        const RichAttributionWidget(
-          alignment: AttributionAlignment.bottomLeft,
-          attributions: [
-            TextSourceAttribution('OpenStreetMap'),
-            TextSourceAttribution('CARTO'),
-          ],
-        ),
-        MarkerLayer(
-          markers: [
-            // One combined marker per place: the label carries both the place
-            // name and (when there are open plans) a sage plan chip, so the
-            // two never overlap each other on the map.
-            for (final place in places)
-              Marker(
-                point: ll.LatLng(place.lat, place.lon),
-                width:
-                    (place.isActive || plansByPlace.containsKey(place.placeId))
-                    ? 176
-                    : 14,
-                height:
-                    (place.isActive || plansByPlace.containsKey(place.placeId))
-                    ? 70
-                    : 14,
-                alignment:
-                    (place.isActive || plansByPlace.containsKey(place.placeId))
-                    ? Alignment.bottomCenter
-                    : Alignment.center,
-                child: PlacePin(
-                  place: place,
-                  plans: plansByPlace.remove(place.placeId) ?? const [],
-                  onTap: () => showPlaceSheet(context, place),
-                  onTapPlans: onTapPlans,
-                ),
-              ),
-            // Plans at places outside the current (filtered) list still get
-            // their own standalone pin.
-            for (final group in plansByPlace.values)
-              Marker(
-                point: ll.LatLng(group.first.lat, group.first.lon),
-                width: 72,
-                height: 44,
-                alignment: Alignment.bottomCenter,
-                child: PlanPin(
-                  count: group.length,
-                  onTap: () => onTapPlans(group),
-                ),
-              ),
-            if (userLatLng != null)
-              Marker(
-                point: userLatLng!,
-                width: 16,
-                height: 16,
-                alignment: Alignment.center,
-                child: const UserPositionDot(),
-              ),
-          ],
-        ),
+/// The basemap for the effective brightness: the build's override URL, or the
+/// bundled style asset.
+String mapStyleFor({
+  required bool dark,
+  String darkUrl = mapStyleDarkUrl,
+  String lightUrl = mapStyleLightUrl,
+}) {
+  final url = dark ? darkUrl : lightUrl;
+  return url.isNotEmpty
+      ? url
+      : 'assets/map/style_${dark ? 'night' : 'day'}.json';
+}
+
+/// Whether the map is turned away from north enough to offer a reset.
+bool isRotated(double bearing) {
+  final b = bearing % 360;
+  return b > .5 && b < 359.5;
+}
+
+String placeIconName(String placeId) => 'place:$placeId';
+String plansIconName(String placeId) => 'plans:$placeId';
+
+Map<String, dynamic> _feature(
+  String id,
+  double lat,
+  double lon,
+  Map<String, dynamic> properties,
+) => {
+  'type': 'Feature',
+  'id': id,
+  'geometry': {
+    'type': 'Point',
+    'coordinates': [lon, lat],
+  },
+  'properties': properties,
+};
+
+Map<String, dynamic> _collection(List<Map<String, dynamic>> features) => {
+  'type': 'FeatureCollection',
+  'features': features,
+};
+
+/// Open plans grouped by place, in first-seen order.
+Map<String, List<OpenPlan>> plansByPlace(List<OpenPlan> plans) {
+  final groups = <String, List<OpenPlan>>{};
+  for (final plan in plans) {
+    (groups[plan.placeId] ??= []).add(plan);
+  }
+  return groups;
+}
+
+/// One point per place, keyed by place id. `live` is 1 for active places so
+/// clusters can sum it; active places name their pin bitmap in `icon` and,
+/// with open plans, their sage badge in `badge`.
+Map<String, dynamic> placesGeoJson(
+  List<Place> places, [
+  Map<String, List<OpenPlan>> plans = const {},
+]) => _collection([
+  for (final place in places)
+    _feature(place.placeId, place.lat, place.lon, {
+      'live': place.isActive ? 1 : 0,
+      if (place.isActive) 'icon': placeIconName(place.placeId),
+      if (place.isActive && plans.containsKey(place.placeId))
+        'badge': plansIconName(place.placeId),
+    }),
+]);
+
+/// The clustered places source; `live` in a cluster counts its active places.
+GeojsonSourceProperties placesSource(
+  List<Place> places, [
+  Map<String, List<OpenPlan>> plans = const {},
+]) => GeojsonSourceProperties(
+  data: placesGeoJson(places, plans),
+  cluster: true,
+  clusterRadius: 44,
+  clusterMaxZoom: 15,
+  clusterProperties: const {
+    'live': [
+      '+',
+      ['get', 'live'],
+    ],
+  },
+);
+
+/// One sage pin per place with open plans, keyed by place id. Places in
+/// [badged] carry their plans as a badge on the place pin instead.
+Map<String, dynamic> plansGeoJson(
+  Map<String, List<OpenPlan>> plans, {
+  Set<String> badged = const {},
+}) => _collection([
+  for (final MapEntry(key: placeId, value: group) in plans.entries)
+    if (!badged.contains(placeId))
+      _feature(placeId, group.first.lat, group.first.lon, {
+        'count': group.length,
+        'icon': plansIconName(placeId),
+      }),
+]);
+
+Map<String, dynamic> userGeoJson(UserLocation? location) => _collection([
+  if (location != null && !location.isFallback)
+    _feature('me', location.lat, location.lon, const {}),
+]);
+
+enum MapTarget { cluster, place, plans }
+
+/// What a feature tap on [layerId] opens, and the place id it carries.
+(MapTarget, String)? parseFeatureTap(String layerId, String id) =>
+    switch (layerId) {
+      clusterLayerId => (MapTarget.cluster, id),
+      quietLayerId || activeLayerId => (MapTarget.place, id),
+      plansLayerId || badgeLayerId => (MapTarget.plans, id),
+      _ => null,
+    };
+
+/// The Candela map: pan, zoom and rotate (the screen offers reset-north), no
+/// tilt, and the camera tracked so the screen can follow the bearing.
+MapLibreMap candelaMap({
+  required String style,
+  required CameraPosition initialCamera,
+  required CandelaPalette palette,
+  MapCreatedCallback? onMapCreated,
+  OnStyleLoadedCallback? onStyleLoaded,
+  OnCameraMoveCallback? onCameraMove,
+}) => MapLibreMap(
+  styleString: style,
+  initialCameraPosition: initialCamera,
+  onMapCreated: onMapCreated,
+  onStyleLoadedCallback: onStyleLoaded,
+  onCameraMove: onCameraMove,
+  trackCameraPosition: true,
+  rotateGesturesEnabled: true,
+  tiltGesturesEnabled: false,
+  compassEnabled: false,
+  attributionButtonPosition: AttributionButtonPosition.bottomLeft,
+  attributionButtonColor: palette.t3,
+  foregroundLoadColor: palette.bg,
+);
+
+/// Adds the Candela sources and layers to a freshly loaded style, empty;
+/// [pushMapData] fills them.
+Future<void> addMapLayers(MapLibreMapController map, CandelaPalette p) async {
+  const notCluster = [
+    '!',
+    ['has', 'point_count'],
+  ];
+  const pinOffset = [-_pinColumn / 2, 0.0];
+  await map.addSource(placesSourceId, placesSource(const []));
+  await map.addGeoJsonSource(plansSourceId, _collection(const []));
+  await map.addGeoJsonSource(userSourceId, _collection(const []));
+  await map.addCircleLayer(
+    placesSourceId,
+    quietLayerId,
+    CircleLayerProperties(
+      circleRadius: 3,
+      circleColor: p.t3.toHexStringRGB(),
+      circleOpacity: .6,
+    ),
+    filter: [
+      'all',
+      notCluster,
+      [
+        '==',
+        ['get', 'live'],
+        0,
       ],
+    ],
+  );
+  await map.addCircleLayer(
+    placesSourceId,
+    clusterLayerId,
+    CircleLayerProperties(
+      circleRadius: [
+        'step',
+        ['get', 'point_count'],
+        13,
+        10,
+        16,
+        50,
+        20,
+      ],
+      circleColor: p.s1.toHexStringRGB(),
+      circleStrokeWidth: 1.5,
+      circleStrokeColor: [
+        'case',
+        [
+          '>',
+          ['get', 'live'],
+          0,
+        ],
+        p.ember.toHexStringRGB(),
+        p.t3.toHexStringRGB(),
+      ],
+    ),
+    filter: ['has', 'point_count'],
+  );
+  await map.addSymbolLayer(
+    placesSourceId,
+    clusterCountLayerId,
+    SymbolLayerProperties(
+      textField: ['get', 'point_count_abbreviated'],
+      textFont: mapGlyphFont,
+      textSize: 12,
+      textColor: p.t1.toHexStringRGB(),
+      textAllowOverlap: true,
+      textIgnorePlacement: true,
+    ),
+    filter: ['has', 'point_count'],
+    enableInteraction: false,
+  );
+  await map.addSymbolLayer(
+    plansSourceId,
+    plansLayerId,
+    const SymbolLayerProperties(
+      iconImage: ['get', 'icon'],
+      iconAnchor: 'left',
+      iconOffset: pinOffset,
+      iconAllowOverlap: true,
+      iconIgnorePlacement: true,
+    ),
+  );
+  await map.addSymbolLayer(
+    placesSourceId,
+    activeLayerId,
+    const SymbolLayerProperties(
+      iconImage: ['get', 'icon'],
+      iconAnchor: 'left',
+      iconOffset: pinOffset,
+      iconAllowOverlap: true,
+      iconIgnorePlacement: true,
+    ),
+    filter: [
+      'all',
+      notCluster,
+      [
+        '==',
+        ['get', 'live'],
+        1,
+      ],
+    ],
+  );
+  await map.addSymbolLayer(
+    placesSourceId,
+    badgeLayerId,
+    const SymbolLayerProperties(
+      iconImage: ['get', 'badge'],
+      iconAnchor: 'top-left',
+      iconOffset: [_pinColumn / 2 + _labelGap, _pinColumn / 2 + 2],
+      iconAllowOverlap: true,
+      iconIgnorePlacement: true,
+    ),
+    filter: [
+      'all',
+      notCluster,
+      ['has', 'badge'],
+    ],
+  );
+  await map.addCircleLayer(
+    userSourceId,
+    'user-halo',
+    CircleLayerProperties(
+      circleRadius: 10,
+      circleColor: p.t1.toHexStringRGB(),
+      circleOpacity: .14,
+    ),
+    enableInteraction: false,
+  );
+  await map.addCircleLayer(
+    userSourceId,
+    'user-dot',
+    CircleLayerProperties(
+      circleRadius: 5,
+      circleColor: p.t1.toHexStringRGB(),
+      circleStrokeWidth: 2,
+      circleStrokeColor: p.bg.toHexStringRGB(),
+    ),
+    enableInteraction: false,
+  );
+}
+
+/// Renders the pin bitmaps for [places] and [plans] and replaces the data of
+/// the sources [addMapLayers] created.
+Future<void> pushMapData(
+  MapLibreMapController map, {
+  required List<Place> places,
+  required List<OpenPlan> plans,
+  required UserLocation? user,
+  required CandelaPalette palette,
+  required double pixelRatio,
+}) async {
+  final groups = plansByPlace(plans);
+  final live = [
+    for (final place in places)
+      if (place.isActive) place,
+  ];
+  final badged = {for (final place in live) place.placeId};
+  final icons = <String, Future<Uint8List>>{
+    for (final place in live)
+      placeIconName(place.placeId): renderPlaceIcon(place, palette, pixelRatio),
+    for (final MapEntry(key: placeId, value: group) in groups.entries)
+      plansIconName(placeId): renderPlansIcon(
+        group,
+        palette,
+        pixelRatio,
+        badge: badged.contains(placeId),
+      ),
+  };
+  await Future.wait([
+    for (final MapEntry(key: name, value: bytes) in icons.entries)
+      bytes.then((b) => map.addImage(name, b, false, pixelRatio)),
+  ]);
+  await map.setGeoJsonSource(placesSourceId, placesGeoJson(places, groups));
+  await map.setGeoJsonSource(
+    plansSourceId,
+    plansGeoJson(groups, badged: badged),
+  );
+  await map.setGeoJsonSource(userSourceId, userGeoJson(user));
+}
+
+const _pinColumn = 30.0;
+const _labelGap = 6.0;
+const _labelMaxWidth = 200.0;
+const _labelPadding = EdgeInsets.fromLTRB(8, 5, 8, 5);
+
+String _plansLabel(int n) => n == 1 ? '1 plan abierto' : '$n planes abiertos';
+
+TextPainter _text(String text, TextStyle style, double maxWidth) => TextPainter(
+  text: TextSpan(text: text, style: style),
+  maxLines: 1,
+  ellipsis: '…',
+  textDirection: TextDirection.ltr,
+)..layout(maxWidth: maxWidth);
+
+/// A floating label card: rows of a leading text and an optional trailing
+/// one, which the leading text yields its width to.
+class _Card {
+  _Card(List<(String, TextStyle, String?, TextStyle?)> rows, this.palette) {
+    for (final (lead, leadStyle, trail, trailStyle) in rows) {
+      final t = trail == null
+          ? null
+          : _text(trail, trailStyle!, _labelMaxWidth);
+      final room = _labelMaxWidth - (t == null ? 0 : t.width + _labelGap);
+      _rows.add((_text(lead, leadStyle, room), t));
+    }
+  }
+
+  final CandelaPalette palette;
+  final _rows = <(TextPainter, TextPainter?)>[];
+
+  double _rowWidth((TextPainter, TextPainter?) row) =>
+      row.$1.width + (row.$2 == null ? 0 : _labelGap + row.$2!.width);
+
+  Size get size => Size(
+    _rows.map(_rowWidth).fold(0.0, math.max) + _labelPadding.horizontal,
+    _rows.fold(0.0, (h, r) => h + r.$1.height) + _labelPadding.vertical,
+  );
+
+  void paint(Canvas canvas, Offset origin) {
+    final rect = RRect.fromRectAndRadius(
+      origin & size,
+      const Radius.circular(8),
     );
+    canvas.drawRRect(rect, Paint()..color = palette.s1.withValues(alpha: .92));
+    canvas.drawRRect(
+      rect.deflate(.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = palette.line,
+    );
+    var y = origin.dy + _labelPadding.top;
+    for (final (lead, trail) in _rows) {
+      final x = origin.dx + _labelPadding.left;
+      lead.paint(canvas, Offset(x, y));
+      trail?.paint(canvas, Offset(x + lead.width + _labelGap, y));
+      y += lead.height;
+    }
   }
 }
 
-// ─── User position marker ─────────────────────────────────────────────────────
-class UserPositionDot extends StatelessWidget {
-  const UserPositionDot({super.key});
+Future<Uint8List> _rasterize(
+  Size size,
+  double pixelRatio,
+  void Function(Canvas canvas) paint,
+) async {
+  final recorder = ui.PictureRecorder();
+  paint(Canvas(recorder)..scale(pixelRatio));
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(
+    (size.width * pixelRatio).ceil(),
+    (size.height * pixelRatio).ceil(),
+  );
+  picture.dispose();
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return bytes!.buffer.asUint8List();
+}
+
+/// Pin column, gap and [card], with the pin centred vertically: the symbol
+/// layers anchor the bitmap at its left edge shifted by half the column.
+Future<Uint8List> _pinWithCard(
+  _Card card,
+  double pixelRatio,
+  void Function(Canvas canvas, Offset center) pin,
+) {
+  final cardSize = card.size;
+  final size = Size(
+    _pinColumn + _labelGap + cardSize.width,
+    math.max(_pinColumn, cardSize.height),
+  );
+  return _rasterize(size, pixelRatio, (canvas) {
+    pin(canvas, Offset(_pinColumn / 2, size.height / 2));
+    card.paint(
+      canvas,
+      Offset(_pinColumn + _labelGap, (size.height - cardSize.height) / 2),
+    );
+  });
+}
+
+/// A live place: an ember inside its mecha, sized by the people present, the
+/// ring burning down with the time the place has left.
+void paintEmberPin(
+  Canvas canvas,
+  Offset center,
+  CandelaPalette p, {
+  required int people,
+  Duration? left,
+}) {
+  final size = emberPinSize(people);
+  const stroke = 2.0;
+  final fraction = (left == null ? 1.0 : Mecha.fraction(left, liveWindow))
+      .clamp(0.001, 0.999);
+  canvas.drawArc(
+    Rect.fromCircle(center: center, radius: size / 2 - stroke / 2),
+    -math.pi / 2,
+    2 * math.pi * fraction,
+    false,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round
+      ..color = p.ink,
+  );
+  final core = size * .42 / 2;
+  canvas.drawCircle(center, core + 1.5, Paint()..color = p.bg);
+  canvas.drawCircle(center, core, Paint()..color = p.ember);
+}
+
+double emberPinSize(int people) => people < 8 ? 22 : (people < 16 ? 26 : 30);
+
+/// The bitmap of an active place: [paintEmberPin] and a card with its name
+/// and the people there now.
+Future<Uint8List> renderPlaceIcon(
+  Place place,
+  CandelaPalette p,
+  double pixelRatio,
+) {
+  final people = place.activeCheckinsCount;
+  final card = _Card([
+    (
+      place.name,
+      candelaType(size: 13, weight: FontWeight.w500, color: p.t1),
+      people > 0 ? '$people' : null,
+      candelaType(
+        size: 13,
+        weight: FontWeight.w500,
+        color: p.ink,
+        tabular: true,
+      ),
+    ),
+  ], p);
+  return _pinWithCard(
+    card,
+    pixelRatio,
+    (canvas, center) =>
+        paintEmberPin(canvas, center, p, people: people, left: place.liveLeft),
+  );
+}
+
+/// The bitmap of the open plans at one place: a sage dot and a card with the
+/// place name and the plan count, or with [badge] only the sage count, to hang
+/// under the pin of an active place.
+Future<Uint8List> renderPlansIcon(
+  List<OpenPlan> plans,
+  CandelaPalette p,
+  double pixelRatio, {
+  bool badge = false,
+}) {
+  final count = (
+    _plansLabel(plans.length),
+    candelaType(size: 11, weight: FontWeight.w500, color: p.sage),
+    null,
+    null,
+  );
+  if (badge) {
+    final card = _Card([count], p);
+    return _rasterize(card.size, pixelRatio, (c) => card.paint(c, Offset.zero));
+  }
+  final card = _Card([
+    (
+      plans.first.placeName,
+      candelaType(size: 13, weight: FontWeight.w500, color: p.t1),
+      null,
+      null,
+    ),
+    count,
+  ], p);
+  return _pinWithCard(card, pixelRatio, (canvas, center) {
+    canvas.drawCircle(center, 4.5, Paint()..color = p.bg);
+    canvas.drawCircle(center, 3.5, Paint()..color = p.sage);
+  });
+}
+
+class _QuietDot extends StatelessWidget {
+  const _QuietDot();
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 16,
-      height: 16,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: candelaAmber,
-        border: Border.all(color: Colors.white, width: 2),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+    width: 6,
+    height: 6,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: context.palette.t3.withValues(alpha: .6),
+    ),
+  );
 }
 
-// ─── Location banner ──────────────────────────────────────────────────────────
 class LocationBanner extends StatelessWidget {
   final VoidCallback onTap;
   const LocationBanner({super.key, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: candelaNight.withValues(alpha: 0.78),
+          color: p.s1,
           borderRadius: BorderRadius.circular(radiusMedium),
+          border: Border.all(color: p.line),
+          boxShadow: p.liftSoft,
         ),
-        child: Text(
-          'Activa tu ubicación para ver eventos cerca de ti.',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: candelaAmber,
-            fontWeight: FontWeight.w600,
+        child: Row(
+          children: [
+            Icon(Icons.location_off_outlined, size: 18, color: p.t2),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Activa tu ubicación para ver lo que está prendido cerca',
+                style: candelaType(size: 13, color: p.t1),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Prendido ahora": title, live count, friends in candela and the category
+/// chips. Sits over the map on a background scrim, or above the list.
+class MapHeader extends StatelessWidget {
+  final int people;
+  final int livePlaces;
+  final List<CheckInEvent> friends;
+  final ValueChanged<List<CheckInEvent>> onTapFriends;
+  final List<(String, String?)> categories;
+  final String? category;
+  final ValueChanged<String?> onCategory;
+  final bool scrim;
+  const MapHeader({
+    super.key,
+    required this.people,
+    required this.livePlaces,
+    required this.friends,
+    required this.onTapFriends,
+    required this.categories,
+    required this.category,
+    required this.onCategory,
+    this.scrim = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final summary = people == 0
+        ? 'Nadie en candela por ahora'
+        : '$people ${people == 1 ? 'persona' : 'personas'} en $livePlaces ${livePlaces == 1 ? 'lugar' : 'lugares'}';
+    return Container(
+      padding: EdgeInsets.only(
+        top: MediaQuery.of(context).padding.top + 8,
+        bottom: scrim ? 40 : 12,
+      ),
+      decoration: scrim
+          ? BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  p.bg,
+                  p.bg.withValues(alpha: .85),
+                  p.bg.withValues(alpha: 0),
+                ],
+              ),
+            )
+          : BoxDecoration(color: p.bg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: spacingScreen),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Prendido ahora',
+                        style: candelaType(
+                          size: 28,
+                          weight: FontWeight.w500,
+                          color: p.t1,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          if (people > 0) ...[
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: p.ember,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Text(
+                            summary,
+                            style: candelaType(
+                              size: 13,
+                              color: p.t2,
+                              tabular: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (friends.isNotEmpty)
+                  _FriendsPill(
+                    friends: friends,
+                    onTap: () => onTapFriends(friends),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 32,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: spacingScreen),
+              itemCount: categories.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (_, i) {
+                final (label, value) = categories[i];
+                return _Chip(
+                  label: label,
+                  selected: category == value,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    onCategory(value);
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _Chip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: selected ? p.t1 : p.s1.withValues(alpha: .92),
+            borderRadius: BorderRadius.circular(radiusSmall),
+            border: selected ? null : Border.all(color: p.line),
+          ),
+          child: Text(
+            label,
+            style: candelaType(
+              size: 13,
+              weight: FontWeight.w500,
+              color: selected ? p.onPrimary : p.t1,
+            ),
           ),
         ),
       ),
@@ -166,91 +755,39 @@ class LocationBanner extends StatelessWidget {
   }
 }
 
-// ─── My location button ───────────────────────────────────────────────────────
-class MyLocationButton extends StatelessWidget {
-  final VoidCallback onTap;
-  const MyLocationButton({super.key, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: candelaNight,
-      shape: const CircleBorder(
-        side: BorderSide(color: Colors.white24, width: 0.5),
-      ),
-      elevation: 4,
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: const SizedBox(
-          width: 44,
-          height: 44,
-          child: Icon(Icons.my_location_rounded, color: Colors.white, size: 20),
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Active friends ───────────────────────────────────────────────────────────
-/// Corner cluster of friends checked in right now. Tap to see who and where.
-class ActiveFriendsButton extends StatelessWidget {
+class _FriendsPill extends StatelessWidget {
   final List<CheckInEvent> friends;
   final VoidCallback onTap;
-  const ActiveFriendsButton({
-    super.key,
-    required this.friends,
-    required this.onTap,
-  });
+  const _FriendsPill({required this.friends, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final shown = friends.take(3).toList();
-    return Material(
-      color: candelaNight,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(radiusPill),
-        side: const BorderSide(color: Colors.white24, width: 0.5),
-      ),
-      elevation: 4,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(radiusPill),
+    final p = context.palette;
+    final n = friends.length;
+    return Semantics(
+      button: true,
+      label: '$n ${n == 1 ? 'amigo' : 'amigos'} en candela',
+      child: GestureDetector(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 6, 14, 6),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+          decoration: BoxDecoration(
+            color: p.s1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: p.line),
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
-                width: 24.0 + (shown.length - 1) * 16,
-                height: 28,
-                child: Stack(
-                  children: [
-                    for (var i = 0; i < shown.length; i++)
-                      Positioned(
-                        left: i * 16.0,
-                        child: Container(
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: candelaNight,
-                          ),
-                          padding: const EdgeInsets.all(1.5),
-                          child: UserAvatar(
-                            username: shown[i].user.username,
-                            size: 25,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+              AvatarStack(
+                usernames: [for (final e in friends.take(3)) e.user.username],
+                size: 28,
+                ringColor: p.s1,
               ),
               const SizedBox(width: 8),
               Text(
-                'En candela',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                ),
+                n == 1 ? '1 amigo' : '$n amigos',
+                style: candelaType(size: 13, color: p.t1),
               ),
             ],
           ),
@@ -271,53 +808,68 @@ class ActiveFriendsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final p = context.palette;
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          spacingScreen,
-          18,
-          spacingScreen,
-          12,
-        ),
+        padding: const EdgeInsets.fromLTRB(spacingScreen, 0, spacingScreen, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Tu gente en candela ahora', style: textTheme.titleSmall),
-            const SizedBox(height: 12),
-            // Scrollable so a long list never overflows the sheet.
+            Text(
+              'Tu gente en candela ahora',
+              style: candelaType(
+                size: 17,
+                weight: FontWeight.w500,
+                color: p.t1,
+              ),
+            ),
+            const SizedBox(height: 8),
             Flexible(
-              child: ListView(
+              child: ListView.separated(
                 shrinkWrap: true,
-                children: [
-                  for (final e in friends)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        onTap: () => onTapPlace(e.place.placeId),
-                        leading: UserAvatar(
-                          username: e.user.username,
-                          size: 44,
-                        ),
-                        title: Text(
-                          '@${e.user.username}',
-                          style: textTheme.bodyLarge,
-                        ),
-                        subtitle: Text(
-                          'en ${e.place.name}',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: secondaryOn(context),
+                itemCount: friends.length,
+                separatorBuilder: (_, _) => const Hairline(inset: 44),
+                itemBuilder: (_, i) {
+                  final e = friends[i];
+                  return InkWell(
+                    onTap: () => onTapPlace(e.place.placeId),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Row(
+                        children: [
+                          UserAvatar(username: e.user.username, size: 32),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '@${e.user.username}',
+                                  style: candelaType(
+                                    size: 15,
+                                    weight: FontWeight.w500,
+                                    color: p.t1,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'en ${e.place.name}',
+                                  style: candelaType(size: 13, color: p.t2),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          color: secondaryOn(context),
-                        ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: p.t3,
+                          ),
+                        ],
                       ),
                     ),
-                ],
+                  );
+                },
               ),
             ),
           ],
@@ -327,53 +879,131 @@ class ActiveFriendsSheet extends StatelessWidget {
   }
 }
 
-// ─── Open plans sheet ─────────────────────────────────────────────────────────
-/// Lists the open plans at a tapped place, each with a "Unirme" action.
 class OpenPlansSheet extends StatelessWidget {
   final List<OpenPlan> plans;
   final ValueChanged<OpenPlan> onJoin;
-  const OpenPlansSheet({
+  const OpenPlansSheet({super.key, required this.plans, required this.onJoin});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final placeName = plans.isEmpty ? '' : plans.first.placeName;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(spacingScreen, 0, spacingScreen, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Planes en $placeName',
+              style: candelaType(
+                size: 17,
+                weight: FontWeight.w500,
+                color: p.t1,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Únete a un plan abierto aquí',
+              style: candelaType(size: 13, color: p.t2),
+            ),
+            const SizedBox(height: 16),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: plans.length,
+                separatorBuilder: (_, _) =>
+                    const SizedBox(height: spacingCardGap),
+                itemBuilder: (_, i) => OpenPlanCard(
+                  plan: plans[i],
+                  onJoin: () => onJoin(plans[i]),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A place as a list row: its ember mecha when live, a quiet dot otherwise.
+class PlaceRow extends StatelessWidget {
+  final Place place;
+  final String? distance;
+  final VoidCallback onTap;
+  const PlaceRow({
+    required this.place,
+    required this.onTap,
+    this.distance,
     super.key,
-    required this.plans,
-    required this.onJoin,
   });
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final placeName = plans.isEmpty ? '' : plans.first.placeName;
-    return SafeArea(
+    final p = context.palette;
+    final left = place.liveLeft;
+    final sub = [categoryLabel(place.category), ?distance].join(' a ');
+    return InkWell(
+      onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          spacingScreen,
-          18,
-          spacingScreen,
-          16,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(
           children: [
-            Text('Planes en $placeName', style: textTheme.titleSmall),
-            const SizedBox(height: 4),
-            Text(
-              'Únete a un plan abierto aquí.',
-              style: textTheme.bodySmall?.copyWith(color: secondaryOn(context)),
+            SizedBox.square(
+              dimension: 16,
+              child: left != null
+                  ? Mecha(
+                      left: Mecha.fraction(left, liveWindow),
+                      core: true,
+                      color: p.ember,
+                    )
+                  : const Center(child: _QuietDot()),
             ),
-            const SizedBox(height: 14),
-            // Scrollable so many plans never overflow the sheet.
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final p in plans)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: OpenPlanCard(plan: p, onJoin: () => onJoin(p)),
+                  Text(
+                    place.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: candelaType(
+                      size: 17,
+                      weight: FontWeight.w500,
+                      color: p.t1,
                     ),
+                  ),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          sub,
+                          style: candelaType(size: 13, color: p.t2),
+                        ),
+                      ),
+                      if (place.isActive && place.activeCheckinsCount > 0) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          '${place.activeCheckinsCount} en candela',
+                          style: candelaType(
+                            size: 13,
+                            weight: FontWeight.w500,
+                            color: p.ink,
+                            tabular: true,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
             ),
+            const SizedBox(width: 12),
+            Icon(Icons.chevron_right_rounded, size: 18, color: p.t3),
           ],
         ),
       ),
@@ -381,11 +1011,9 @@ class OpenPlansSheet extends StatelessWidget {
   }
 }
 
-// ─── List view ────────────────────────────────────────────────────────────────
-// ─── List view ────────────────────────────────────────────────────────────────
 class PlacesListView extends StatelessWidget {
   final List<Place> places;
-  final ll.LatLng reference;
+  final UserLocation reference;
   final Future<void> Function()? onRefresh;
   const PlacesListView({
     super.key,
@@ -396,486 +1024,51 @@ class PlacesListView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
     final sorted = places.toList()
       ..sort((a, b) => _distanceMeters(a).compareTo(_distanceMeters(b)));
-    return SafeArea(
-      child: Column(
-        children: [
-          Padding(
-            // Clears the floating filter bar overlaid on both views.
-            padding: const EdgeInsets.fromLTRB(
-              spacingScreen,
-              60,
-              spacingScreen,
-              0,
-            ),
-            child: Row(
-              children: [Text('Lugares cercanos', style: textTheme.titleSmall)],
-            ),
-          ),
-          Expanded(
-            child: RefreshIndicator(
-              color: candelaAmber,
-              onRefresh: onRefresh ?? () async {},
-              child: sorted.isEmpty
-                  ? LayoutBuilder(
-                      builder: (context, constraints) => SingleChildScrollView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minHeight: constraints.maxHeight,
-                          ),
-                          child: const Center(
-                            child: EmptyState(
-                              icon: Icons.location_off_outlined,
-                              title: 'No encontramos lugares',
-                              message: 'Prueba con otra categoría o desliza para actualizar.',
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                  : ListView.separated(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(
-                        spacingScreen,
-                        12,
-                        spacingScreen,
-                        kBottomGap,
-                      ),
-                      itemCount: sorted.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) {
-                        final p = sorted[i];
-                        return GestureDetector(
-                          onTap: () => showPlaceSheet(context, p),
-                          child: AppCard(
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              p.name,
-                                              style: textTheme.bodyLarge?.copyWith(
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          if (p.isActive) ...[
-                                            const SizedBox(width: 8),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 3,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: candelaAmber.withValues(
-                                                  alpha: 0.15,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                  radiusPill,
-                                                ),
-                                                border: Border.all(
-                                                  color: candelaAmber.withValues(
-                                                    alpha: 0.4,
-                                                  ),
-                                                  width: 0.8,
-                                                ),
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  const Icon(
-                                                    Icons
-                                                        .local_fire_department_rounded,
-                                                    size: 12,
-                                                    color: candelaAmber,
-                                                  ),
-                                                  const SizedBox(width: 3),
-                                                  Text(
-                                                    p.activeCheckinsCount > 0
-                                                        ? '${p.activeCheckinsCount}'
-                                                        : 'Activo',
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .bodySmall
-                                                        ?.copyWith(
-                                                          color: candelaAmber,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          fontSize: 11,
-                                                        ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '${categoryLabel(p.category)} · ${distanceLabel(_distanceMeters(p))}',
-                                        style: textTheme.bodySmall?.copyWith(
-                                          color: secondaryOn(context),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 20,
-                                  color: secondaryOn(context),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
+    return RefreshIndicator(
+      color: context.palette.t1,
+      onRefresh: onRefresh ?? () async {},
+      child: sorted.isEmpty
+          ? LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: const Center(
+                    child: EmptyState(
+                      icon: Icons.location_off_outlined,
+                      title: 'No encontramos lugares',
+                      message:
+                          'Prueba con otra categoría o desliza para actualizar',
                     ),
+                  ),
+                ),
+              ),
+            )
+          : ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                spacingScreen,
+                0,
+                spacingScreen,
+                bottomListGap(context),
+              ),
+              itemCount: sorted.length,
+              separatorBuilder: (_, _) => const Hairline(inset: 28),
+              itemBuilder: (_, i) => PlaceRow(
+                place: sorted[i],
+                distance: distanceLabel(_distanceMeters(sorted[i])),
+                onTap: () => showPlaceSheet(context, sorted[i]),
+              ),
             ),
-          ),
-        ],
-      ),
     );
   }
 
   double _distanceMeters(Place place) => Geolocator.distanceBetween(
-    reference.latitude,
-    reference.longitude,
+    reference.lat,
+    reference.lon,
     place.lat,
     place.lon,
   );
 }
-
-// ─── Place pin ────────────────────────────────────────────────────────────────
-/// Combined marker for a place: one label pill holding the place name and —
-/// when there are open plans there — an attached sage plan chip, so the plan
-/// badge never covers the place name. The teardrop is amber when the place is
-/// live; sage when it only has open plans.
-class PlacePin extends StatelessWidget {
-  final Place place;
-  final List<OpenPlan> plans;
-  final VoidCallback? onTap;
-  final void Function(List<OpenPlan>)? onTapPlans;
-  const PlacePin({
-    super.key,
-    required this.place,
-    this.plans = const [],
-    required this.onTap,
-    this.onTapPlans,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final hasPlans = plans.isNotEmpty;
-    // Quiet places without plans: a small dot so attention stays on what's live.
-    if (!place.isActive && !hasPlans) {
-      return Container(
-        width: 10,
-        height: 10,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: secondaryOn(context).withValues(alpha: 0.55),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.5)),
-        ),
-      );
-    }
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            margin: const EdgeInsets.only(bottom: 4),
-            padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
-            decoration: BoxDecoration(
-              color: candelaNight.withValues(alpha: 0.78),
-              borderRadius: BorderRadius.circular(radiusPill),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Padding(
-                    padding: EdgeInsets.only(right: hasPlans ? 6 : 4),
-                    child: Text(
-                      place.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                if (hasPlans)
-                  GestureDetector(
-                    onTap: () => onTapPlans?.call(plans),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: candelaSage,
-                        borderRadius: BorderRadius.circular(radiusPill),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.calendar_today_rounded,
-                            size: 11,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            plans.length == 1 ? 'Plan' : '${plans.length}',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 11,
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          CustomPaint(
-            size: const Size(28, 36),
-            painter: _TeardropPainter(
-              color: place.isActive ? candelaAmber : candelaSage,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TeardropPainter extends CustomPainter {
-  final Color color;
-  _TeardropPainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    final path = Path()
-      ..moveTo(w / 2, h)
-      ..cubicTo(w * 0.05, h * 0.55, 0, h * 0.38, w / 2, 0)
-      ..cubicTo(w, h * 0.38, w * 0.95, h * 0.55, w / 2, h)
-      ..close();
-    canvas.drawPath(path, Paint()..color = color);
-    canvas.drawCircle(
-      Offset(w / 2, h * 0.36),
-      w * 0.18,
-      Paint()..color = Colors.white.withValues(alpha: 0.85),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _TeardropPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-// ─── Plan pin ─────────────────────────────────────────────────────────────────
-/// Sage badge marking a place with open plans to join. Tapping opens the list
-/// of plans there. Uses Candela Sage to read as distinct from amber activity.
-class PlanPin extends StatelessWidget {
-  final int count;
-  final VoidCallback onTap;
-  const PlanPin({
-    super.key,
-    required this.count,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-        decoration: BoxDecoration(
-          color: candelaSage,
-          borderRadius: BorderRadius.circular(radiusPill),
-          border: Border.all(color: Colors.white, width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.calendar_today_rounded,
-              size: 13,
-              color: Colors.white,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              count == 1 ? 'Plan' : '$count planes',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: 11.5,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Filter chips bar ─────────────────────────────────────────────────────────
-class FilterBar extends StatelessWidget {
-  final List<(String, String?)> categories;
-  final String? active;
-  final ValueChanged<String?> onChanged;
-  const FilterBar({
-    super.key,
-    required this.categories,
-    required this.active,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: spacingScreen),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(radiusPill),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: isDark
-                  ? candelaNight.withValues(alpha: 0.75)
-                  : Colors.white.withValues(alpha: 0.88),
-              borderRadius: BorderRadius.circular(radiusPill),
-              border: Border.all(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.18)
-                    : Colors.black.withValues(alpha: 0.08),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: categories.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (_, i) {
-                final (label, value) = categories[i];
-                final isActive = active == value;
-                return GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    onChanged(value);
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: isActive
-                          ? candelaAmber
-                          : (isDark
-                              ? Colors.white.withValues(alpha: 0.10)
-                              : Colors.black.withValues(alpha: 0.06)),
-                      borderRadius: BorderRadius.circular(radiusPill),
-                    ),
-                    child: Text(
-                      label,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: isActive ? Colors.white : secondaryOn(context),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─── List-view toggle ─────────────────────────────────────────────────────────
-class ListToggleButton extends StatelessWidget {
-  final bool active;
-  final VoidCallback onTap;
-  const ListToggleButton({
-    super.key,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Material(
-      color: isDark
-          ? candelaNight.withValues(alpha: 0.88)
-          : Colors.white.withValues(alpha: 0.92),
-      shape: CircleBorder(
-        side: BorderSide(
-          color: isDark ? Colors.white24 : Colors.black12,
-          width: 0.5,
-        ),
-      ),
-      elevation: 4,
-      shadowColor: Colors.black.withValues(alpha: 0.3),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: () {
-          HapticFeedback.lightImpact();
-          onTap();
-        },
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: Icon(
-            active ? Icons.map_outlined : Icons.format_list_bulleted_rounded,
-            color: isDark ? Colors.white : candelaNight,
-            size: 22,
-          ),
-        ),
-      ),
-    );
-  }
-}
-

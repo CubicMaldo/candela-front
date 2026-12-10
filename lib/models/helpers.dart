@@ -1,8 +1,5 @@
-
-
 // Data models for the Candela API (MVP 1.0). Field names mirror the JSON
 // response keys documented in CANDELA_API_CHANGELOG.md sections 4-6.
-
 
 // ─── Relative time helpers ────────────────────────────────────────────────────
 String timeAgo(DateTime t) {
@@ -21,12 +18,29 @@ String countdownLabel(Duration d) {
   return '${d.inMinutes}m restantes';
 }
 
+/// A place, and the photos taken there, stay lit for this long after a
+/// verified check-in.
+const liveWindow = Duration(hours: 4);
+
+/// What is left of [liveWindow] since [since], never negative.
+Duration liveLeftSince(DateTime since) {
+  final left = liveWindow - DateTime.now().difference(since);
+  return left.isNegative ? Duration.zero : left;
+}
+
+/// Time left in the mecha's voice: "2 h 40 min", "15 min".
+String leftLabel(Duration d) {
+  if (d.isNegative || d == Duration.zero) return '0 min';
+  final h = d.inHours;
+  final m = d.inMinutes % 60;
+  return h > 0 ? '$h h ${m.toString().padLeft(2, '0')} min' : '$m min';
+}
+
 /// Human distance label: "240 m" under a km, "4.4 km" above.
 String distanceLabel(double meters) {
   if (meters < 1000) return '${meters.round()} m';
   return '${(meters / 1000).toStringAsFixed(1)} km';
 }
-
 
 // ─── Place category display labels ────────────────────────────────────────────
 /// Spanish display label for an API place category code. The raw codes
@@ -42,4 +56,3 @@ String categoryLabel(String category) {
     _ => category,
   };
 }
-

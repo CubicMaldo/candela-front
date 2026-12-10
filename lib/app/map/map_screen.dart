@@ -1,54 +1,33 @@
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'dart:math' show Point;
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show HapticFeedback;
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart' as ll;
-import '../../config.dart';
-import '../../theme.dart';
+import 'package:flutter/services.dart' show HapticFeedback, PlatformException;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' hide UserLocation;
 import '../../models.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
+import '../../providers/feed_provider.dart';
+import '../../providers/invalidation.dart';
+import '../../providers/network_providers.dart';
+import '../../providers/places_provider.dart';
+import '../../providers/plans_provider.dart';
 import '../../services/auth_service.dart' show ApiException;
 import '../../services/location_service.dart';
+import '../../theme.dart';
 import '../widgets.dart';
-import 'map_components.dart';
 import '../place_sheet.dart';
+import 'map_components.dart';
 
 /// The primary discovery surface — a full-screen map of nearby places. Active
-/// places (recent check-in activity) glow amber; everything else fades into
+/// places (recent check-in activity) burn in brasa; everything else fades into
 /// the background. Category chips and a list-view toggle float above the map.
-class MapScreen extends StatefulWidget {
-  /// Current tab index of the surrounding shell. When it flips back to the
-  /// map tab, live data (active friends, open plans) is refreshed.
-  final ValueListenable<int>? activeTab;
-  const MapScreen({this.activeTab, super.key});
+class MapScreen extends ConsumerStatefulWidget {
+  const MapScreen({super.key});
 
   @override
-  State<MapScreen> createState() => _MapScreenState();
+  ConsumerState<MapScreen> createState() => _MapScreenState();
 }
 
-const bquillaCenter = ll.LatLng(fallbackLat, fallbackLon);
-const _bquillaCenter = bquillaCenter;
-
-/// Gestures the Candela map accepts: pan and zoom, never rotation.
-///
-/// North stays up so place labels — which are drawn as horizontal text — stay
-/// readable, and so a stray two-finger twist can't leave the user with a
-/// tilted map and no way to straighten it: there is no reset-north control.
-///
-/// Both rotation paths have to be closed. [InteractiveFlag.rotate] covers the
-/// two-finger twist; cursor/keyboard rotation (Ctrl+drag on desktop and web)
-/// is a separate option that defaults to *enabled*, so clearing the flag alone
-/// would leave the map rotatable there.
-///
-/// Not a `const`: [CursorKeyboardRotationOptions.disabled] builds a closure.
-InteractionOptions candelaMapInteractions() => InteractionOptions(
-  flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-  cursorKeyboardRotationOptions: CursorKeyboardRotationOptions.disabled(),
-);
-
-class _MapScreenState extends State<MapScreen> {
+class _MapScreenState extends ConsumerState<MapScreen> {
   static const _categories = [
     ('Todos', null),
     ('Cafés', 'CAFE'),
@@ -59,305 +38,302 @@ class _MapScreenState extends State<MapScreen> {
     ('Universidades', 'UNIVERSITY'),
   ];
 
-  Future<List<Place>>? _places;
-  String? _category;
-  final _mapController = MapController();
-
-  ll.LatLng? _userLatLng;
-  bool _showLocationBanner = false;
+  MapLibreMapController? _map;
+  String? _style;
+  bool _styleReady = false;
   bool _listView = false;
-  late Future<List<CheckInEvent>> _activeFriends;
-
-  // Open plans nearby the user can join, rendered as pins over the map.
-  List<OpenPlan> _openPlans = const [];
+  bool _rotated = false;
+  Future<void> _sync = Future.value();
 
   @override
   void initState() {
     super.initState();
-    _loadLocation(animate: false);
-    _activeFriends = _loadActiveFriends();
-    widget.activeTab?.addListener(_onShellTabChanged);
+    ref.listenManual(filteredPlacesProvider, (_, _) => _pushData());
+    ref.listenManual(openPlansOnMapProvider, (_, _) => _pushData());
+    ref.listenManual(userLocationProvider, (_, _) => _pushData());
   }
 
   @override
-  void dispose() {
-    widget.activeTab?.removeListener(_onShellTabChanged);
-    super.dispose();
-  }
-
-  void _onShellTabChanged() {
-    if (widget.activeTab?.value == 0) _refreshLiveData();
-  }
-
-  /// Re-fetches the live layers (friends currently checked in, open plans)
-  /// without touching the heavier places load.
-  void _refreshLiveData() {
-    if (!mounted) return;
-    // Braces, not an arrow: the closure must not return the assigned Future.
-    setState(() {
-      _activeFriends = _loadActiveFriends();
-    });
-    final c = _referenceCenter;
-    _loadOpenPlans(c.latitude, c.longitude);
-  }
-
-  Future<void> _loadOpenPlans(double lat, double lon) async {
-    try {
-      // Discover excludes the user's own plans, so merge in their pending open
-      // plans from "outgoing" — otherwise a freshly created plan is invisible
-      // on the map and re-creating it hits the API's duplicate error.
-      final results = await Future.wait([
-        PlansApi.discoverOpenPlans(lat: lat, lon: lon),
-        PlansApi.getOutgoingPlans(),
-      ]);
-      final discovered = results[0] as List<OpenPlan>;
-      final outgoing = results[1] as List<Plan>;
-      final places = await (_places ?? Future.value(const <Place>[]));
-      final placesById = {for (final p in places) p.placeId: p};
-      final own = <OpenPlan>[
-        for (final plan in outgoing)
-          if (plan.isOpen && plan.status == PlanStatus.pending)
-            if (placesById[plan.place.placeId] case final place?)
-              OpenPlan(
-                planId: plan.planId,
-                visibility: plan.visibility,
-                message: plan.message,
-                deadlineHours: plan.deadlineHours,
-                deadlineAt: plan.deadlineAt,
-                creator: plan.creator,
-                placeId: place.placeId,
-                placeName: place.name,
-                placeCategory: place.category,
-                lat: place.lat,
-                lon: place.lon,
-                participantCount: plan.participantCount,
-                isMine: true,
-              ),
-      ];
-      if (mounted) setState(() => _openPlans = [...own, ...discovered]);
-    } catch (_) {
-      // Non-fatal: the map still works without plan pins.
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final style = mapStyleFor(dark: context.palette.dark);
+    if (style != _style) {
+      _style = style;
+      _styleReady = false;
     }
   }
 
-  Future<void> _joinOpenPlan(OpenPlan p) async {
+  void _onMapCreated(MapLibreMapController map) {
+    _map = map;
+    _styleReady = false;
+    map.onFeatureTapped.add(_onFeatureTap);
+  }
+
+  Future<void> _onStyleLoaded() async {
+    final map = _map;
+    if (map == null || !mounted) return;
+    await addMapLayers(map, context.palette);
+    _styleReady = true;
+    _pushData();
+  }
+
+  void _pushData() {
+    final map = _map;
+    if (map == null || !_styleReady || !mounted) return;
+    final places = ref.read(filteredPlacesProvider).value ?? const <Place>[];
+    final plans = ref.read(openPlansOnMapProvider).value ?? const <OpenPlan>[];
+    final user = ref.read(userLocationProvider).value;
+    final palette = context.palette;
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    _sync = _sync
+        .then(
+          (_) => pushMapData(
+            map,
+            places: places,
+            plans: plans,
+            user: user,
+            palette: palette,
+            pixelRatio: pixelRatio,
+          ),
+        )
+        .onError<PlatformException>((_, _) {});
+  }
+
+  void _onFeatureTap(
+    Point<double> _,
+    LatLng at,
+    String id,
+    String layerId,
+    Annotation? _,
+  ) {
+    final map = _map;
+    switch (parseFeatureTap(layerId, id)) {
+      case (MapTarget.cluster, _):
+        map?.easeCamera(
+          CameraUpdate.newLatLngZoom(at, (map.cameraPosition?.zoom ?? 14) + 2),
+        );
+      case (MapTarget.place, final placeId):
+        final places = ref.read(filteredPlacesProvider).value ?? const [];
+        for (final place in places) {
+          if (place.placeId == placeId) {
+            showPlaceSheet(context, place);
+            return;
+          }
+        }
+      case (MapTarget.plans, final placeId):
+        final plans = ref.read(openPlansOnMapProvider).value ?? const [];
+        final group = plansByPlace(plans)[placeId];
+        if (group != null) _showOpenPlans(group);
+      case null:
+        return;
+    }
+  }
+
+  void _onCameraMove(CameraPosition camera) {
+    final rotated = isRotated(camera.bearing);
+    if (rotated != _rotated) setState(() => _rotated = rotated);
+  }
+
+  void _resetNorth() {
+    HapticFeedback.lightImpact();
+    _map?.easeCamera(CameraUpdate.bearingTo(0));
+  }
+
+  void _toggleList() {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _listView = !_listView;
+      _map = null;
+      _styleReady = false;
+      _rotated = false;
+    });
+  }
+
+  Future<void> _joinOpenPlan(OpenPlan plan) async {
     HapticFeedback.lightImpact();
     try {
-      await PlansApi.joinPlan(p.planId);
+      await ref.read(plansApiProvider).joinPlan(plan.planId);
       if (!mounted) return;
-      Navigator.pop(context); // close the sheet
-      showToast(context, 'Te uniste al plan en ${p.placeName}');
-      final c = _referenceCenter;
-      _loadOpenPlans(c.latitude, c.longitude);
+      Navigator.pop(context);
+      showToast(context, 'Te uniste al plan en ${plan.placeName}');
+      invalidateAfterPlanMutation(ref.invalidate);
     } on ApiException catch (e) {
       if (mounted) showToast(context, e.message);
     }
   }
 
-  void _showOpenPlansAtPlace(List<OpenPlan> plans) {
+  void _showOpenPlans(List<OpenPlan> plans) {
     showModalBottomSheet(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(radiusCard)),
-      ),
       builder: (_) => OpenPlansSheet(plans: plans, onJoin: _joinOpenPlan),
     );
-  }
-
-  /// Friends with a live check-in right now, derived from the city feed
-  /// (one entry per friend, most recent first). There is no dedicated
-  /// "active friends" endpoint, so we reuse the feed like the profile does.
-  Future<List<CheckInEvent>> _loadActiveFriends() async {
-    // 50 is the server's ceiling on this endpoint; asking for more is silently
-    // clamped, so request what we can actually get.
-    final page = await FeedApi.getFeed(limit: 50);
-    final seen = <String>{};
-    final result = <CheckInEvent>[];
-    for (final e in page.events) {
-      if (!e.user.isFriend) continue;
-      if (seen.add(e.user.userId)) result.add(e);
-    }
-    return result;
-  }
-
-  Future<void> _loadLocation({bool animate = true}) async {
-    final position = await LocationService.getCurrentPosition();
-    if (!mounted) return;
-    if (position != null) {
-      final latLng = ll.LatLng(position.latitude, position.longitude);
-      setState(() {
-        _userLatLng = latLng;
-        _showLocationBanner = false;
-        _places = PlacesApi.getNearbyPlaces(
-          lat: latLng.latitude,
-          lon: latLng.longitude,
-        );
-      });
-      _loadOpenPlans(latLng.latitude, latLng.longitude);
-      if (animate) _mapController.move(latLng, 15);
-    } else {
-      setState(() {
-        _userLatLng = null;
-        _showLocationBanner = true;
-        _places ??= PlacesApi.getNearbyPlaces(
-          lat: _bquillaCenter.latitude,
-          lon: _bquillaCenter.longitude,
-        );
-      });
-      _loadOpenPlans(_bquillaCenter.latitude, _bquillaCenter.longitude);
-    }
-  }
-
-  Future<void> _onMyLocationTap() async {
-    final position = await LocationService.getCurrentPosition();
-    if (!mounted) return;
-    if (position == null) {
-      await LocationService.showLocationDisabledDialog(context);
-      return;
-    }
-    final latLng = ll.LatLng(position.latitude, position.longitude);
-    setState(() {
-      _userLatLng = latLng;
-      _showLocationBanner = false;
-    });
-    _loadOpenPlans(latLng.latitude, latLng.longitude);
-    _mapController.move(latLng, 15);
-  }
-
-  ll.LatLng get _referenceCenter => _userLatLng ?? _bquillaCenter;
-
-  Future<void> _refreshPlaces() async {
-    final c = _referenceCenter;
-    final fut = PlacesApi.getNearbyPlaces(
-      lat: c.latitude,
-      lon: c.longitude,
-    );
-    setState(() {
-      _places = fut;
-    });
-    await fut;
-    _refreshLiveData();
   }
 
   void _showActiveFriends(List<CheckInEvent> friends) {
     showModalBottomSheet(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(radiusCard)),
-      ),
       builder: (_) => ActiveFriendsSheet(
         friends: friends,
         onTapPlace: (placeId) async {
           Navigator.pop(context);
-          final place = await PlacesApi.getPlaceDetail(placeId);
+          final place = await ref.read(placeDetailProvider(placeId).future);
           if (mounted) showPlaceSheet(context, place);
         },
       ),
     );
   }
 
+  Future<void> _onMyLocationTap() async {
+    ref.invalidate(userLocationProvider);
+    final location = await ref.read(userLocationProvider.future);
+    if (!mounted) return;
+    if (location.isFallback) {
+      await LocationService.showLocationDisabledDialog(context);
+      return;
+    }
+    _map?.easeCamera(
+      CameraUpdate.newLatLngZoom(LatLng(location.lat, location.lon), 15),
+    );
+  }
+
+  Future<void> _refresh() async {
+    refreshMapLiveData(ref.invalidate);
+    ref.invalidate(nearbyPlacesProvider);
+    await ref.read(nearbyPlacesProvider.future);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final topInset = MediaQuery.of(context).padding.top;
-    final places = _places;
-    if (places == null) {
-      return const Scaffold(body: CandelaLoader.centered());
+    final filtered = ref.watch(filteredPlacesProvider);
+    final location = ref.watch(userLocationProvider).value;
+    final places = filtered.value;
+    if (places == null || location == null) {
+      return Scaffold(
+        body: filtered.hasError
+            ? EmptyState(
+                icon: Icons.cloud_off_outlined,
+                title: 'No se pudo cargar el mapa',
+                message: 'Revisa tu conexión e inténtalo de nuevo',
+                action: CandelaButton(
+                  label: 'Reintentar',
+                  icon: Icons.refresh_rounded,
+                  kind: ButtonKind.secondary,
+                  height: 40,
+                  expand: false,
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    ref.invalidate(nearbyPlacesProvider);
+                  },
+                ),
+              )
+            : const CandelaLoader.centered(),
+      );
     }
+    final p = context.palette;
+    final live = (ref.watch(nearbyPlacesProvider).value ?? const <Place>[])
+        .where((place) => place.isActive);
+    MapHeader header({required bool scrim}) => MapHeader(
+      people: live.fold(0, (sum, place) => sum + place.activeCheckinsCount),
+      livePlaces: live.length,
+      friends: ref.watch(activeFriendsProvider).value ?? const [],
+      onTapFriends: _showActiveFriends,
+      categories: _categories,
+      category: ref.watch(selectedCategoryProvider),
+      onCategory: ref.read(selectedCategoryProvider.notifier).select,
+      scrim: scrim,
+    );
     return Scaffold(
-      body: AsyncView<List<Place>>(
-        future: places,
-        errorTitle: 'No se pudo cargar el mapa',
-        onRetry: _refreshPlaces,
-        builder: (places) {
-          final filtered = _category == null
-              ? places
-              : places.where((p) => p.category == _category).toList();
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 260),
-                  switchInCurve: Curves.easeOut,
-                  switchOutCurve: Curves.easeIn,
-                  child: _listView
-                      ? PlacesListView(
-                          key: const ValueKey('places_list'),
-                          places: filtered,
-                          reference: _referenceCenter,
-                          onRefresh: _refreshPlaces,
-                        )
-                      : MapBody(
-                          key: ValueKey('places_map_${Theme.of(context).brightness.name}'),
-                          places: filtered,
-                          openPlans: _openPlans,
-                          controller: _mapController,
-                          userLatLng: _userLatLng,
-                          onTapPlans: _showOpenPlansAtPlace,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 260),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
+              child: _listView
+                  ? Column(
+                      key: const ValueKey('places_list'),
+                      children: [
+                        header(scrim: false),
+                        Expanded(
+                          child: PlacesListView(
+                            places: places,
+                            reference: location,
+                            onRefresh: _refresh,
+                          ),
                         ),
-                ),
-              ),
-              // The category filter applies to both views (spec §7.3/7.5).
-              Positioned(
-                top: topInset + 8,
-                left: 0,
-                right: 0,
-                child: FilterBar(
-                  categories: _categories,
-                  active: _category,
-                  onChanged: (cat) => setState(() => _category = cat),
-                ),
-              ),
-              if (!_listView) ...[
-                if (_showLocationBanner)
-                  Positioned(
-                    top: topInset + 60,
-                    left: spacingScreen,
-                    right: spacingScreen,
-                    child: LocationBanner(
-                      onTap: () =>
-                          LocationService.showLocationDisabledDialog(context),
+                      ],
+                    )
+                  : Stack(
+                      key: const ValueKey('places_map'),
+                      children: [
+                        Positioned.fill(
+                          child: candelaMap(
+                            style: _style!,
+                            palette: p,
+                            initialCamera: CameraPosition(
+                              target: LatLng(location.lat, location.lon),
+                              zoom: location.isFallback ? 14 : 15,
+                            ),
+                            onMapCreated: _onMapCreated,
+                            onStyleLoaded: _onStyleLoaded,
+                            onCameraMove: _onCameraMove,
+                          ),
+                        ),
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: header(scrim: true),
+                        ),
+                        if (location.isFallback)
+                          Positioned(
+                            left: spacingScreen,
+                            right: spacingScreen,
+                            bottom: navBarClearance(context) + 120,
+                            child: LocationBanner(
+                              onTap: () =>
+                                  LocationService.showLocationDisabledDialog(
+                                    context,
+                                  ),
+                            ),
+                          ),
+                      ],
                     ),
+            ),
+          ),
+          Positioned(
+            right: spacingScreen - 4,
+            bottom: navBarClearance(context) - 4,
+            child: Column(
+              children: [
+                if (!_listView && _rotated)
+                  CircleIconButton(
+                    icon: Icons.navigation_outlined,
+                    size: 44,
+                    tooltip: 'Apuntar al norte',
+                    onTap: _resetNorth,
                   ),
-                Positioned(
-                  right: spacingScreen,
-                  bottom: navBarClearance(context),
-                  child: MyLocationButton(onTap: _onMyLocationTap),
+                CircleIconButton(
+                  icon: _listView
+                      ? Icons.map_outlined
+                      : Icons.format_list_bulleted_rounded,
+                  size: 44,
+                  tooltip: _listView ? 'Ver mapa' : 'Ver lista',
+                  onTap: _toggleList,
                 ),
-                Positioned(
-                  right: spacingScreen,
-                  bottom: navBarClearance(context) + 52,
-                  child: FutureBuilder<List<CheckInEvent>>(
-                    future: _activeFriends,
-                    builder: (context, snap) {
-                      final friends = snap.data ?? const <CheckInEvent>[];
-                      if (friends.isEmpty) return const SizedBox.shrink();
-                      return ActiveFriendsButton(
-                        friends: friends,
-                        onTap: () => _showActiveFriends(friends),
-                      );
-                    },
+                if (!_listView)
+                  CircleIconButton(
+                    icon: Icons.my_location_rounded,
+                    size: 44,
+                    tooltip: 'Mi ubicación',
+                    onTap: _onMyLocationTap,
                   ),
-                ),
               ],
-              // Bottom-left, per spec §7.5.
-              Positioned(
-                left: spacingScreen,
-                bottom: navBarClearance(context),
-                child: ListToggleButton(
-                  active: _listView,
-                  onTap: () => setState(() => _listView = !_listView),
-                ),
-              ),
-            ],
-          );
-        },
+            ),
+          ),
+        ],
       ),
     );
   }
 }
-
-

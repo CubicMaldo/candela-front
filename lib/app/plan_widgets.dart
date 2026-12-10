@@ -1,32 +1,67 @@
 part of 'plans_screen.dart';
 
-// ─── Plan list ────────────────────────────────────────────────────────────────
+Future<void> _runPlanMutation(
+  BuildContext context,
+  Future<Object?> Function(PlansApi api) call,
+  String done,
+) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  HapticFeedback.lightImpact();
+  try {
+    await call(container.read(plansApiProvider));
+    invalidateAfterPlanMutation(container.invalidate);
+    if (context.mounted) showToast(context, done);
+  } on ApiException catch (e) {
+    if (context.mounted) showToast(context, e.message);
+  }
+}
+
+Future<void> _joinPlan(BuildContext context, String planId, String place) =>
+    _runPlanMutation(
+      context,
+      (api) => api.joinPlan(planId),
+      'Te uniste al plan en $place',
+    );
+
+Future<void> _acceptPlan(BuildContext context, Plan plan) => _runPlanMutation(
+  context,
+  (api) => api.acceptPlan(plan.planId),
+  'Plan aceptado con @${plan.creator.username}',
+);
+
+Future<void> _declinePlan(BuildContext context, Plan plan) => _runPlanMutation(
+  context,
+  (api) => api.declinePlan(plan.planId),
+  'Plan declinado.',
+);
+
+Future<void> _cancelPlan(BuildContext context, Plan plan) => _runPlanMutation(
+  context,
+  (api) => api.cancelPlan(plan.planId),
+  'Plan cancelado.',
+);
+
 class _PlanList extends StatelessWidget {
-  final Future<List<Plan>> future;
+  final Future<MyPlans> future;
   final bool received;
-  final ValueChanged<Plan> onAccept;
-  final ValueChanged<Plan> onDecline;
-  final ValueChanged<Plan> onCancel;
   final Future<void> Function() onRefresh;
   final VoidCallback onPropose;
 
   const _PlanList({
     required this.future,
     required this.received,
-    required this.onAccept,
-    required this.onDecline,
-    required this.onCancel,
     required this.onRefresh,
     required this.onPropose,
   });
 
   @override
   Widget build(BuildContext context) {
-    return AsyncView<List<Plan>>(
+    return AsyncView<MyPlans>(
       future: future,
       errorTitle: 'No se pudieron cargar los planes',
       loading: const ListSkeleton(),
-      builder: (plans) {
+      builder: (mine) {
+        final plans = received ? mine.incoming : mine.outgoing;
         final child = plans.isEmpty
             ? ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -38,13 +73,16 @@ class _PlanList extends StatelessWidget {
                         ? 'Sin planes recibidos'
                         : 'Sin planes enviados',
                     message: received
-                        ? 'Cuando alguien te proponga un plan, aparecerá aquí.'
-                        : 'Proponle un plan a un amigo para verlo aquí.',
+                        ? 'Cuando alguien te proponga un plan, aparecerá aquí'
+                        : 'Proponle un plan a un amigo para verlo aquí',
                     action: received
                         ? null
-                        : PillButton(
+                        : CandelaButton(
                             label: 'Proponer plan',
                             icon: Icons.add_rounded,
+                            kind: ButtonKind.secondary,
+                            height: 40,
+                            expand: false,
                             onTap: onPropose,
                           ),
                   ),
@@ -54,23 +92,18 @@ class _PlanList extends StatelessWidget {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(
                   spacingScreen,
-                  16,
+                  12,
                   spacingScreen,
                   bottomListGap(context),
                 ),
                 itemCount: plans.length,
                 separatorBuilder: (_, _) =>
                     const SizedBox(height: spacingCardGap),
-                itemBuilder: (_, i) => _PlanCard(
-                  plan: plans[i],
-                  received: received,
-                  onAccept: onAccept,
-                  onDecline: onDecline,
-                  onCancel: onCancel,
-                ),
+                itemBuilder: (_, i) =>
+                    _PlanCard(plan: plans[i], received: received),
               );
         return RefreshIndicator(
-          color: candelaAmber,
+          color: context.palette.t1,
           onRefresh: onRefresh,
           child: child,
         );
@@ -79,7 +112,6 @@ class _PlanList extends StatelessWidget {
   }
 }
 
-// ─── Open plans nearby ("Cerca" tab) ──────────────────────────────────────────
 class _OpenPlanList extends StatelessWidget {
   final Future<List<OpenPlan>> future;
   final ValueChanged<OpenPlan> onJoin;
@@ -107,7 +139,7 @@ class _OpenPlanList extends StatelessWidget {
                     icon: Icons.explore_outlined,
                     title: 'Nada abierto cerca',
                     message:
-                        'Cuando alguien publique un plan cerca de ti, aparecerá aquí.',
+                        'Cuando alguien publique un plan cerca de ti, aparecerá aquí',
                   ),
                 ],
               )
@@ -115,7 +147,7 @@ class _OpenPlanList extends StatelessWidget {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(
                   spacingScreen,
-                  16,
+                  12,
                   spacingScreen,
                   bottomListGap(context),
                 ),
@@ -129,7 +161,7 @@ class _OpenPlanList extends StatelessWidget {
                 ),
               );
         return RefreshIndicator(
-          color: candelaAmber,
+          color: context.palette.t1,
           onRefresh: onRefresh,
           child: child,
         );
@@ -138,33 +170,24 @@ class _OpenPlanList extends StatelessWidget {
   }
 }
 
-// ─── Plan card ────────────────────────────────────────────────────────────────
 class _PlanCard extends StatelessWidget {
   final Plan plan;
   final bool received;
-  final ValueChanged<Plan> onAccept;
-  final ValueChanged<Plan> onDecline;
-  final ValueChanged<Plan> onCancel;
 
-  const _PlanCard({
-    required this.plan,
-    required this.received,
-    required this.onAccept,
-    required this.onDecline,
-    required this.onCancel,
-  });
+  const _PlanCard({required this.plan, required this.received});
+
+  static String _who(Plan plan, bool received) {
+    if (plan.isOpen) return _peopleGoingLabel(plan.participantCount);
+    final other = received ? plan.creator : plan.target;
+    return received && plan.status == PlanStatus.pending
+        ? 'Te invitó @${other?.username ?? '—'}'
+        : 'Con @${other?.username ?? '—'}';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final other = received ? plan.creator : plan.target;
+    final p = context.palette;
     final isPending = plan.status == PlanStatus.pending;
-    // Open plans have no single counterpart: show how many are going instead of
-    // "Con @x". Accept/decline only applies to direct invitations.
-    final subtitle = plan.isOpen
-        ? _peopleGoingLabel(plan.participantCount)
-        : 'Con @${other?.username ?? '—'}';
-
     return AppCard(
       onTap: () => _showDetail(context),
       child: Column(
@@ -177,65 +200,68 @@ class _PlanCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(plan.place.name, style: textTheme.titleSmall),
+                    Text(
+                      plan.place.name,
+                      style: candelaType(
+                        size: 17,
+                        weight: FontWeight.w500,
+                        color: p.t1,
+                      ),
+                    ),
                     const SizedBox(height: 3),
                     Text(
-                      subtitle,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: secondaryOn(context),
-                      ),
+                      _who(plan, received),
+                      style: candelaType(size: 13, color: p.t2),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
-              _StatusPill(status: plan.status),
+              if (plan.isLive) ...[
+                const SizedBox(width: 12),
+                PlanTimeLeft(plan: plan),
+              ],
             ],
           ),
+          if (plan.message.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(plan.message, style: candelaType(size: 15, color: p.t1)),
+          ],
           if (received && isPending && !plan.isOpen) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: secondaryOn(context),
-                      side: const BorderSide(color: borderInactive),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(radiusPill),
-                      ),
-                    ),
-                    onPressed: () => onDecline(plan),
-                    child: const Text('Declinar'),
+                  child: CandelaButton(
+                    label: 'Declinar',
+                    kind: ButtonKind.secondary,
+                    height: 40,
+                    onTap: () => _declinePlan(context, plan),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: candelaAmber,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(radiusPill),
-                      ),
-                    ),
-                    onPressed: () => onAccept(plan),
-                    child: const Text('Aceptar'),
+                  child: CandelaButton(
+                    label: 'Aceptar',
+                    height: 40,
+                    onTap: () => _acceptPlan(context, plan),
                   ),
                 ),
               ],
             ),
-          ] else if (!received && isPending) ...[
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: secondaryOn(context),
-                ),
-                onPressed: () => onCancel(plan),
-                child: const Text('Cancelar'),
-              ),
+          ] else ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: PlanStatusPill(status: plan.status)),
+                if (!received && isPending)
+                  CandelaButton(
+                    label: 'Cancelar',
+                    kind: ButtonKind.quiet,
+                    height: 32,
+                    expand: false,
+                    onTap: () => _cancelPlan(context, plan),
+                  ),
+              ],
             ),
           ],
         ],
@@ -251,123 +277,224 @@ class _PlanCard extends StatelessWidget {
   void _showDetail(BuildContext context) {
     showModalBottomSheet(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(radiusCard)),
-      ),
-      builder: (_) => _PlanDetailSheet(
-        plan: plan,
-        other: received ? plan.creator : plan.target,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            spacingScreen,
+            0,
+            spacingScreen,
+            28,
+          ),
+          child: _PlanDetailBody(plan: plan, received: received),
+        ),
       ),
     );
   }
 }
 
+/// Mecha burning down over the plan's deadline, with the time left.
+class PlanTimeLeft extends StatelessWidget {
+  final Plan plan;
+  const PlanTimeLeft({required this.plan, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Mecha(
+          left: Mecha.fraction(
+            plan.timeLeft,
+            Duration(hours: plan.deadlineHours),
+          ),
+          size: 14,
+        ),
+        const SizedBox(width: 6),
+        Text(
+          leftLabel(plan.timeLeft),
+          style: candelaType(size: 13, color: p.t2, tabular: true),
+        ),
+      ],
+    );
+  }
+}
+
+/// Plan state as an icon + label line (no pill).
 class PlanStatusPill extends StatelessWidget {
   final PlanStatus status;
   const PlanStatusPill({super.key, required this.status});
 
   @override
   Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    final mutedBg = onSurface.withValues(alpha: 0.08);
-    final mutedFg = onSurface.withValues(alpha: 0.6);
-    final (label, bg, fg, outline) = switch (status) {
+    final p = context.palette;
+    final (label, color, icon) = switch (status) {
       PlanStatus.pending => (
-        'Pendiente',
-        Colors.transparent,
-        candelaAmber,
-        candelaAmber,
+        'Esperando respuesta',
+        p.t2,
+        Icons.schedule_rounded,
       ),
-      PlanStatus.accepted => ('Aceptado', candelaSage, Colors.white, null),
-      PlanStatus.completed => ('Concretado', candelaSage, Colors.white, null),
-      PlanStatus.failed => ('No concretado', mutedBg, mutedFg, null),
-      PlanStatus.declined => ('Declinado', mutedBg, mutedFg, null),
+      PlanStatus.accepted => ('Aceptado', p.sage, Icons.check_rounded),
+      PlanStatus.completed => ('Concretado', p.sage, Icons.check_rounded),
+      PlanStatus.failed => ('No concretado', p.t3, null),
+      PlanStatus.declined => ('Declinado', p.t3, null),
     };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(radiusPill),
-        border: outline != null ? Border.all(color: outline) : null,
-      ),
-      child: Text(
-        label,
-        style: Theme.of(
-          context,
-        ).textTheme.bodySmall?.copyWith(color: fg, fontWeight: FontWeight.w700),
-      ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 6),
+        ],
+        Text(
+          label,
+          style: candelaType(size: 13, weight: FontWeight.w500, color: color),
+        ),
+      ],
     );
   }
 }
 
-typedef _StatusPill = PlanStatusPill;
-
-// ─── Plan detail sheet ────────────────────────────────────────────────────────
-class _PlanDetailSheet extends StatelessWidget {
+class _PlanDetailBody extends StatelessWidget {
   final Plan plan;
-  final PlanUser? other;
-  const _PlanDetailSheet({required this.plan, required this.other});
+  final bool received;
+  const _PlanDetailBody({required this.plan, required this.received});
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          spacingScreen,
-          20,
-          spacingScreen,
-          28,
+    final p = context.palette;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          plan.place.name,
+          style: candelaType(size: 28, weight: FontWeight.w500, color: p.t1),
         ),
+        const SizedBox(height: 4),
+        Text(
+          _PlanCard._who(plan, received),
+          style: candelaType(size: 13, color: p.t2),
+        ),
+        if (plan.message.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(plan.message, style: candelaType(size: 15, color: p.t1)),
+        ],
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(child: PlanStatusPill(status: plan.status)),
+            if (plan.isLive)
+              PlanTimeLeft(plan: plan)
+            else
+              Text(
+                'Plazo: ${plan.deadlineHours} h',
+                style: candelaType(size: 13, color: p.t3),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// A single plan at `/plans/:planId`, with the actions its state allows.
+class PlanDetailScreen extends ConsumerWidget {
+  final String planId;
+  const PlanDetailScreen({required this.planId, super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      body: SafeArea(
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(plan.place.name, style: textTheme.titleSmall),
-            const SizedBox(height: 6),
-            Text(
-              plan.isOpen
-                  ? _PlanCard._peopleGoingLabel(plan.participantCount)
-                  : 'Con @${other?.username ?? '—'}',
-              style: textTheme.bodyMedium?.copyWith(
-                color: secondaryOn(context),
+            const ScreenHeader(title: 'Plan', showBack: true),
+            Expanded(
+              child: AsyncView<Plan>(
+                future: ref.watch(planDetailProvider(planId).future),
+                errorTitle: 'No se pudo cargar el plan',
+                loading: const ListSkeleton(),
+                onRetry: () => ref.invalidate(planDetailProvider(planId)),
+                builder: (plan) => ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                    spacingScreen,
+                    8,
+                    spacingScreen,
+                    24,
+                  ),
+                  children: [
+                    _PlanDetailBody(
+                      plan: plan,
+                      received: plan.role != 'creator',
+                    ),
+                    const SizedBox(height: 24),
+                    ..._actions(context, plan),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 14),
-            _StatusPill(status: plan.status),
-            if (plan.message.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Text(plan.message, style: textTheme.bodyMedium),
-            ],
-            const SizedBox(height: 14),
-            // Live countdown while the plan can still happen; the original
-            // deadline once it's settled.
-            Text(
-              plan.status == PlanStatus.pending ||
-                      plan.status == PlanStatus.accepted
-                  ? countdownLabel(plan.timeLeft)
-                  : 'Plazo: ${plan.deadlineHours}h',
-              style: textTheme.bodySmall?.copyWith(color: secondaryOn(context)),
             ),
           ],
         ),
       ),
     );
   }
+
+  static List<Widget> _actions(BuildContext context, Plan plan) {
+    if (plan.status != PlanStatus.pending) return const [];
+    if (plan.role == 'creator') {
+      return [
+        CandelaButton(
+          label: 'Cancelar plan',
+          kind: ButtonKind.secondary,
+          onTap: () => _cancelPlan(context, plan),
+        ),
+      ];
+    }
+    if (plan.myStatus == 'INVITED') {
+      return [
+        Row(
+          children: [
+            Expanded(
+              child: CandelaButton(
+                label: 'Declinar',
+                kind: ButtonKind.secondary,
+                onTap: () => _declinePlan(context, plan),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: CandelaButton(
+                label: 'Aceptar',
+                onTap: () => _acceptPlan(context, plan),
+              ),
+            ),
+          ],
+        ),
+      ];
+    }
+    if (plan.isOpen && plan.myStatus.isEmpty) {
+      return [
+        CandelaButton(
+          label: 'Unirme',
+          onTap: () => _joinPlan(context, plan.planId, plan.place.name),
+        ),
+      ];
+    }
+    return const [];
+  }
 }
 
-// ─── Propose plan sheet ───────────────────────────────────────────────────────
-class _ProposePlanSheet extends StatefulWidget {
+class _ProposePlanSheet extends ConsumerStatefulWidget {
   final FeedUser? friend;
   const _ProposePlanSheet({this.friend});
 
   @override
-  State<_ProposePlanSheet> createState() => _ProposePlanSheetState();
+  ConsumerState<_ProposePlanSheet> createState() => _ProposePlanSheetState();
 }
 
-class _ProposePlanSheetState extends State<_ProposePlanSheet> {
+class _ProposePlanSheetState extends ConsumerState<_ProposePlanSheet> {
   FeedUser? _friend;
   Place? _place;
   int _hours = 24;
@@ -375,28 +502,13 @@ class _ProposePlanSheetState extends State<_ProposePlanSheet> {
   bool _loading = false;
   final _messageCtrl = TextEditingController();
 
-  late Future<List<FeedUser>> _friends;
-  late Future<List<Place>> _places;
-
   @override
   void initState() {
     super.initState();
     _friend = widget.friend;
-    // Opened from a friend (e.g. their profile) → default to a direct invite.
-    // Otherwise default to an open, friends-visible plan.
     _visibility = widget.friend != null
         ? PlanVisibility.invite
         : PlanVisibility.friends;
-    _friends = UsersApi.getFriends();
-    _places = _loadPlaces();
-  }
-
-  Future<List<Place>> _loadPlaces() async {
-    final position = await LocationService.getCurrentPosition();
-    return PlacesApi.getNearbyPlaces(
-      lat: position?.latitude ?? fallbackLat,
-      lon: position?.longitude ?? fallbackLon,
-    );
   }
 
   @override
@@ -413,21 +525,28 @@ class _ProposePlanSheetState extends State<_ProposePlanSheet> {
   Future<void> _submit() async {
     if (!_canSubmit) return;
     setState(() => _loading = true);
+    final invalidate = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).invalidate;
     try {
-      await PlansApi.createPlan(
-        targetUserId: _isInvite ? _friend!.userId : null,
-        placeId: _place!.placeId,
-        message: _messageCtrl.text.trim(),
-        deadlineHours: _hours,
-        visibility: _visibility,
-      );
+      await ref
+          .read(plansApiProvider)
+          .createPlan(
+            targetUserId: _isInvite ? _friend!.userId : null,
+            placeId: _place!.placeId,
+            message: _messageCtrl.text.trim(),
+            deadlineHours: _hours,
+            visibility: _visibility,
+          );
+      invalidateAfterPlanMutation(invalidate);
       if (!mounted) return;
       Navigator.pop(context, true);
       showToast(
         context,
         _isInvite
             ? 'Plan enviado a @${_friend!.username}'
-            : 'Plan publicado. ¡Que se una la gente!',
+            : 'Plan publicado. Que se una la gente',
       );
     } on ApiException catch (e) {
       setState(() => _loading = false);
@@ -437,63 +556,52 @@ class _ProposePlanSheetState extends State<_ProposePlanSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return Container(
+    final p = context.palette;
+    return Padding(
       padding: EdgeInsets.only(
         left: spacingScreen,
         right: spacingScreen,
-        top: 14,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      decoration: BoxDecoration(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(radiusCard),
-        ),
       ),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: borderInactive,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+            Text(
+              'Proponer plan',
+              style: candelaType(
+                size: 28,
+                weight: FontWeight.w500,
+                color: p.t1,
               ),
             ),
-            const SizedBox(height: 18),
-            Text('Proponer plan', style: textTheme.titleSmall),
-            const SizedBox(height: 18),
-
+            const SizedBox(height: 20),
             _label(context, 'Quién puede verlo'),
-            const SizedBox(height: 8),
-            _VisibilitySelector(
-              value: _visibility,
+            Segmented<PlanVisibility>(
+              options: const [
+                (PlanVisibility.public, 'Público'),
+                (PlanVisibility.friends, 'Amigos'),
+                (PlanVisibility.invite, 'Invitación'),
+              ],
+              selected: _visibility,
               onChanged: (v) => setState(() => _visibility = v),
             ),
-            const SizedBox(height: 18),
-
+            const SizedBox(height: 20),
             if (_isInvite) ...[
               _label(context, 'Con quién'),
-              const SizedBox(height: 8),
-              FutureBuilder<List<FeedUser>>(
-                future: _friends,
-                builder: (context, snap) {
-                  final friends = snap.data ?? const [];
+              Builder(
+                builder: (context) {
+                  final friends =
+                      ref.watch(friendsProvider).value?.friends ??
+                      const <FeedUser>[];
                   return SizedBox(
-                    height: 84,
+                    height: 76,
                     child: friends.isEmpty
                         ? Center(
                             child: Text(
                               'Aún no tienes amigos para proponer un plan',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: secondaryOn(context),
-                              ),
+                              style: candelaType(size: 13, color: p.t2),
                             ),
                           )
                         : ListView.separated(
@@ -508,39 +616,13 @@ class _ProposePlanSheetState extends State<_ProposePlanSheet> {
                                 onTap: () => setState(() => _friend = f),
                                 child: Column(
                                   children: [
-                                    Stack(
-                                      children: [
-                                        UserAvatar(
-                                          username: f.username,
-                                          size: 52,
-                                        ),
-                                        if (sel)
-                                          Positioned(
-                                            right: 0,
-                                            bottom: 0,
-                                            child: Container(
-                                              width: 20,
-                                              height: 20,
-                                              decoration: BoxDecoration(
-                                                color: candelaSage,
-                                                shape: BoxShape.circle,
-                                                border: Border.all(
-                                                  color: Theme.of(
-                                                    context,
-                                                  ).scaffoldBackgroundColor,
-                                                  width: 2,
-                                                ),
-                                              ),
-                                              child: const Icon(
-                                                Icons.check_rounded,
-                                                size: 12,
-                                                color: Colors.white,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
+                                    UserAvatar(
+                                      username: f.username,
+                                      size: 48,
+                                      ring: sel,
+                                      ringColor: p.t1,
                                     ),
-                                    const SizedBox(height: 5),
+                                    const SizedBox(height: 6),
                                     SizedBox(
                                       width: 56,
                                       child: Text(
@@ -548,13 +630,12 @@ class _ProposePlanSheetState extends State<_ProposePlanSheet> {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         textAlign: TextAlign.center,
-                                        style: textTheme.bodySmall?.copyWith(
-                                          fontWeight: sel
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          color: sel
-                                              ? null
-                                              : secondaryOn(context),
+                                        style: candelaType(
+                                          size: 11,
+                                          weight: sel
+                                              ? FontWeight.w500
+                                              : FontWeight.w400,
+                                          color: sel ? p.t1 : p.t2,
                                         ),
                                       ),
                                     ),
@@ -566,127 +647,76 @@ class _ProposePlanSheetState extends State<_ProposePlanSheet> {
                   );
                 },
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
             ],
-
             _label(context, 'Dónde'),
-            const SizedBox(height: 8),
-            FutureBuilder<List<Place>>(
-              future: _places,
-              builder: (context, snap) {
-                final places = snap.data ?? const [];
+            Builder(
+              builder: (context) {
+                final places =
+                    (ref.watch(nearbyPlacesProvider).value ?? const <Place>[])
+                        .take(4)
+                        .toList();
                 return Column(
-                  children: places.take(4).map((p) {
-                    final sel = p.placeId == _place?.placeId;
-                    return GestureDetector(
-                      onTap: () => setState(() => _place = p),
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          color: sel
-                              ? candelaAmber.withValues(alpha: 0.12)
-                              : null,
-                          borderRadius: BorderRadius.circular(radiusMedium),
-                          border: Border.all(
-                            color: sel ? candelaAmber : borderInactive,
+                  children: [
+                    for (var i = 0; i < places.length; i++) ...[
+                      if (i > 0) const Hairline(inset: 30),
+                      InkWell(
+                        onTap: () => setState(() => _place = places[i]),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Row(
+                            children: [
+                              Icon(
+                                places[i].placeId == _place?.placeId
+                                    ? Icons.radio_button_checked_rounded
+                                    : Icons.radio_button_off_rounded,
+                                size: 18,
+                                color: places[i].placeId == _place?.placeId
+                                    ? p.t1
+                                    : p.t3,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  places[i].name,
+                                  style: candelaType(size: 15, color: p.t1),
+                                ),
+                              ),
+                              Text(
+                                categoryLabel(places[i].category),
+                                style: candelaType(size: 13, color: p.t2),
+                              ),
+                            ],
                           ),
                         ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.place_rounded,
-                              size: 19,
-                              color: sel ? candelaAmber : secondaryOn(context),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(p.name, style: textTheme.bodyMedium),
-                            ),
-                          ],
-                        ),
                       ),
-                    );
-                  }).toList(),
+                    ],
+                  ],
                 );
               },
             ),
-            const SizedBox(height: 18),
-
+            const SizedBox(height: 20),
             _label(context, 'Plazo'),
-            const SizedBox(height: 8),
-            Row(
-              children: [24, 48, 72].map((h) {
-                final sel = h == _hours;
-                return Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() => _hours = h),
-                    child: Container(
-                      margin: EdgeInsets.only(right: h != 72 ? 10 : 0),
-                      height: 46,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: sel ? candelaAmber : null,
-                        borderRadius: BorderRadius.circular(radiusMedium),
-                        border: Border.all(
-                          color: sel ? candelaAmber : borderInactive,
-                        ),
-                      ),
-                      child: Text(
-                        '${h}h',
-                        style: textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: sel ? Colors.white : null,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
+            Segmented<int>(
+              options: const [(24, '24 h'), (48, '48 h'), (72, '72 h')],
+              selected: _hours,
+              onChanged: (h) => setState(() => _hours = h),
             ),
-            const SizedBox(height: 18),
-
+            const SizedBox(height: 20),
             _label(context, 'Mensaje (opcional)'),
-            const SizedBox(height: 8),
             TextField(
               controller: _messageCtrl,
               maxLines: 2,
-              decoration: InputDecoration(
+              style: candelaType(size: 16, color: p.t1),
+              decoration: const InputDecoration(
                 hintText: 'Ej: ¿Nos vemos por allá?',
-                filled: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(radiusMedium),
-                  borderSide: BorderSide.none,
-                ),
               ),
             ),
-            const SizedBox(height: 22),
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: candelaAmber,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(radiusPill),
-                  ),
-                ),
-                onPressed: _canSubmit ? _submit : null,
-                child: _loading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text('Proponer'),
-              ),
+            const SizedBox(height: 24),
+            CandelaButton(
+              label: 'Proponer',
+              loading: _loading,
+              onTap: _canSubmit ? _submit : null,
             ),
           ],
         ),
@@ -694,72 +724,8 @@ class _ProposePlanSheetState extends State<_ProposePlanSheet> {
     );
   }
 
-  Widget _label(BuildContext context, String t) => Text(
-    t,
-    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-      color: secondaryOn(context),
-      fontWeight: FontWeight.w700,
-    ),
+  Widget _label(BuildContext context, String t) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(t, style: candelaType(size: 13, color: context.palette.t2)),
   );
-}
-
-// ─── Visibility selector ──────────────────────────────────────────────────────
-/// Three segmented options — Público / Amigos / Con invitación — mirroring the
-/// "Plazo" row's styling. Selecting "Con invitación" reveals the friend picker.
-class _VisibilitySelector extends StatelessWidget {
-  final PlanVisibility value;
-  final ValueChanged<PlanVisibility> onChanged;
-  const _VisibilitySelector({required this.value, required this.onChanged});
-
-  static const _options = [
-    (PlanVisibility.public, 'Público', Icons.public_rounded),
-    (PlanVisibility.friends, 'Amigos', Icons.group_rounded),
-    (PlanVisibility.invite, 'Invitación', Icons.person_add_alt_1_rounded),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return Row(
-      children: _options.map((o) {
-        final (visibility, label, icon) = o;
-        final sel = visibility == value;
-        return Expanded(
-          child: GestureDetector(
-            onTap: () => onChanged(visibility),
-            child: Container(
-              margin: EdgeInsets.only(
-                right: visibility != _options.last.$1 ? 10 : 0,
-              ),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: sel ? candelaAmber : null,
-                borderRadius: BorderRadius.circular(radiusMedium),
-                border: Border.all(color: sel ? candelaAmber : borderInactive),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: 19,
-                    color: sel ? Colors.white : secondaryOn(context),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    label,
-                    style: textTheme.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: sel ? Colors.white : secondaryOn(context),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      }).toList(),
-    );
-  }
 }

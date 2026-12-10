@@ -17,4 +17,6 @@ class ThemeNotifier extends Notifier<ThemeMode> {
   }
 }
 
-final themeProvider = NotifierProvider<ThemeNotifier, ThemeMode>(() => ThemeNotifier(ThemeMode.system));
+final themeProvider = NotifierProvider<ThemeNotifier, ThemeMode>(
+  () => ThemeNotifier(ThemeMode.system),
+);

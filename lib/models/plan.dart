@@ -1,6 +1,5 @@
 import 'enums.dart';
 
-
 // ─── Plans ────────────────────────────────────────────────────────────────────
 class PlanUser {
   final String userId;
@@ -135,12 +134,15 @@ class Plan {
     'my_status': myStatus,
   };
 
+  /// Still running: pending or accepted, so the mecha keeps burning.
+  bool get isLive =>
+      status == PlanStatus.pending || status == PlanStatus.accepted;
+
   Duration get timeLeft {
     final diff = deadlineAt.difference(DateTime.now());
     return diff.isNegative ? Duration.zero : diff;
   }
 }
-
 
 // ─── DiscoverPlan / OpenPlan (map discovery — GET /api/plans/discover) ───────
 /// An open plan the viewer can join, positioned on the map by its place
@@ -224,4 +226,3 @@ class DiscoverPlan {
 }
 
 typedef OpenPlan = DiscoverPlan;
-

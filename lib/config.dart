@@ -35,12 +35,8 @@ const double fallbackLon = -74.7813;
 ///     debug/release SHA-1 — no value to copy here; it authorizes the device.
 const String googleServerClientId = '';
 
-/// CARTO basemap API key for raster tile requests.
-///
-/// Injected via `--dart-define=CARTO_API_KEY=...` or `--dart-define-from-file=.env.json`.
-/// Defaults to the local development key configured in .env.json so maps render clean tiles.
-const String cartoApiKey = String.fromEnvironment(
-  'CARTO_API_KEY',
-  defaultValue: 'cb1_3o4j_1_54aeece46f65479c749a6d2d',
-);
-
+/// MapLibre style URLs for the map, per theme. Override per build with
+/// `--dart-define=MAP_STYLE_DARK_URL=https://...` and `MAP_STYLE_LIGHT_URL`;
+/// empty means the bundled `assets/map/style_*.json`.
+const String mapStyleDarkUrl = String.fromEnvironment('MAP_STYLE_DARK_URL');
+const String mapStyleLightUrl = String.fromEnvironment('MAP_STYLE_LIGHT_URL');

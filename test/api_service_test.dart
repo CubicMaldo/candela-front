@@ -1,19 +1,71 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:candela_front/models.dart';
+import 'package:candela_front/providers/auth_provider.dart';
+import 'package:candela_front/providers/network_providers.dart';
 import 'package:candela_front/services/api/api_client.dart';
-import 'package:candela_front/services/api/auth_api.dart';
-import 'package:candela_front/services/api/users_api.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
-import 'package:candela_front/services/api/checkin_api.dart';
-import 'package:candela_front/services/api/misc_api.dart';
 import 'package:candela_front/services/auth_service.dart';
+
+typedef _Handler = FutureOr<(int, Object?)> Function(RequestOptions req);
+
+class _FakeAdapter implements HttpClientAdapter {
+  _FakeAdapter(this._handler);
+
+  final _Handler _handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final (status, body) = await _handler(options);
+    return ResponseBody.fromString(
+      body is String ? body : jsonEncode(body),
+      status,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ProviderContainer _container(_Handler handler) {
+  final container = ProviderContainer.test();
+  container.read(dioProvider).httpClientAdapter = _FakeAdapter(handler);
+  return container;
+}
+
+Future<void> _signIn(
+  ProviderContainer container,
+  String token, {
+  String? refreshToken,
+}) async {
+  await container
+      .read(tokenStorageProvider)
+      .save(token, refreshToken: refreshToken);
+  expect(await container.read(authProvider.future), AuthStatus.authenticated);
+}
+
+void _expectSessionExpired(ProviderContainer container) {
+  expect(container.read(authProvider.notifier).sessionExpired, isTrue);
+  expect(container.read(authProvider).value, AuthStatus.unauthenticated);
+}
+
+const _freshSession = {
+  'token': 'fresh-tok',
+  'refresh_token': 'refresh-2',
+  'expires_in': 3600,
+  'user': {'user_id': 'u1', 'username': 'lucho'},
+};
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -24,6 +76,7 @@ void main() {
   const secureChannel = MethodChannel(
     'plugins.it_nomads.com/flutter_secure_storage',
   );
+  const storage = TokenStorage();
 
   setUp(() {
     secureStore.clear();
@@ -55,38 +108,36 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(secureChannel, null);
-    ApiService.onSessionExpired = null;
-    ApiClient.client = http.Client();
   });
 
   group('login (unauthenticated)', () {
     test('returns an AuthResult on 200', () async {
-      ApiClient.client = MockClient((req) async {
-        expect(req.url.path, '/api/auth/login');
-        return http.Response(
-          jsonEncode({
+      final container = _container((req) {
+        expect(req.uri.path, '/api/auth/login');
+        expect(req.headers.containsKey('Authorization'), isFalse);
+        return (
+          200,
+          {
             'token': 'tok123',
             'user': {'user_id': 'u1', 'username': 'lucho'},
-          }),
-          200,
+          },
         );
       });
 
-      final result = await AuthApi.login(
-        email: 'a@b.com',
-        password: 'secret',
-      );
+      final result = await container
+          .read(authApiProvider)
+          .login(email: 'a@b.com', password: 'secret');
       expect(result.token, 'tok123');
       expect(result.user['username'], 'lucho');
     });
 
     test('throws ApiException (not session-expiry) on 401', () async {
-      ApiClient.client = MockClient((req) async {
-        return http.Response(jsonEncode({'error': 'bad creds'}), 401);
-      });
+      final container = _container((req) => (401, {'error': 'bad creds'}));
 
-      expect(
-        () => AuthApi.login(email: 'a@b.com', password: 'nope'),
+      await expectLater(
+        container
+            .read(authApiProvider)
+            .login(email: 'a@b.com', password: 'nope'),
         throwsA(
           isA<ApiException>()
               .having((e) => e.statusCode, 'statusCode', 401)
@@ -98,163 +149,138 @@ void main() {
 
   group('getMyProfile (authenticated)', () {
     test('parses the User on 200', () async {
-      await TokenStorage.save('tok123');
-      ApiClient.client = MockClient((req) async {
+      final container = _container((req) {
         expect(req.headers['Authorization'], 'Bearer tok123');
-        return http.Response(
-          jsonEncode({'user_id': 'u1', 'username': 'lucho'}),
-          200,
-        );
+        return (200, {'user_id': 'u1', 'username': 'lucho'});
       });
+      await _signIn(container, 'tok123');
 
-      final user = await UsersApi.getMyProfile();
+      final user = await container.read(usersApiProvider).getMyProfile();
       expect(user.userId, 'u1');
       expect(user.username, 'lucho');
     });
 
-    test('on 401 clears the token and fires onSessionExpired', () async {
-      await TokenStorage.save('tok123');
-      var loggedOut = false;
-      ApiService.onSessionExpired = () => loggedOut = true;
-      ApiClient.client = MockClient((req) async => http.Response('', 401));
+    test('on 401 clears the token and expires the session', () async {
+      final container = _container((req) => (401, ''));
+      await _signIn(container, 'tok123');
 
       await expectLater(
-        UsersApi.getMyProfile(),
+        container.read(usersApiProvider).getMyProfile(),
         throwsA(isA<SessionExpiredException>()),
       );
-      expect(loggedOut, isTrue);
-      expect(await TokenStorage.get(), isNull);
+      _expectSessionExpired(container);
+      expect(await storage.get(), isNull);
     });
 
     test(
       'on 404 (account gone) logs out via SessionExpiredException',
       () async {
-        await TokenStorage.save('tok123');
-        var loggedOut = false;
-        ApiService.onSessionExpired = () => loggedOut = true;
-        ApiClient.client = MockClient((req) async => http.Response('', 404));
+        final container = _container((req) => (404, ''));
+        await _signIn(container, 'tok123');
 
         await expectLater(
-          UsersApi.getMyProfile(),
+          container.read(usersApiProvider).getMyProfile(),
           throwsA(isA<SessionExpiredException>()),
         );
-        expect(loggedOut, isTrue);
-        expect(await TokenStorage.get(), isNull);
+        _expectSessionExpired(container);
+        expect(await storage.get(), isNull);
       },
     );
   });
 
   group('session refresh', () {
     test('a 401 refreshes the access token and retries the request', () async {
-      await TokenStorage.save('expired-tok', refreshToken: 'refresh-1');
-      var loggedOut = false;
-      ApiService.onSessionExpired = () => loggedOut = true;
-
       final seen = <String>[];
-      ApiClient.client = MockClient((req) async {
-        seen.add('${req.method} ${req.url.path}');
+      final container = _container((req) {
+        seen.add('${req.method} ${req.uri.path}');
 
-        if (req.url.path == '/api/auth/refresh') {
-          expect(jsonDecode(req.body)['refresh_token'], 'refresh-1');
-          return http.Response(
-            jsonEncode({
-              'token': 'fresh-tok',
-              'refresh_token': 'refresh-2',
-              'expires_in': 3600,
-              'user': {'user_id': 'u1', 'username': 'lucho'},
-            }),
-            200,
-          );
+        if (req.uri.path == '/api/auth/refresh') {
+          expect((req.data as Map)['refresh_token'], 'refresh-1');
+          return (200, _freshSession);
         }
         // The protected endpoint only accepts the refreshed token.
         if (req.headers['Authorization'] == 'Bearer fresh-tok') {
-          return http.Response(
-            jsonEncode({'user_id': 'u1', 'username': 'lucho'}),
-            200,
-          );
+          return (200, {'user_id': 'u1', 'username': 'lucho'});
         }
-        return http.Response('', 401);
+        return (401, '');
       });
+      await _signIn(container, 'expired-tok', refreshToken: 'refresh-1');
 
-      final user = await UsersApi.getMyProfile();
+      final user = await container.read(usersApiProvider).getMyProfile();
 
       expect(user.username, 'lucho');
-      expect(loggedOut, isFalse, reason: 'the session recovered silently');
+      expect(
+        container.read(authProvider.notifier).sessionExpired,
+        isFalse,
+        reason: 'the session recovered silently',
+      );
+      expect(container.read(authProvider).value, AuthStatus.authenticated);
       expect(seen, [
         'GET /api/me', // rejected
         'POST /api/auth/refresh', // recovered
         'GET /api/me', // retried
       ]);
       // The rotated pair replaced the old one.
-      expect(await TokenStorage.get(), 'fresh-tok');
-      expect(await TokenStorage.getRefresh(), 'refresh-2');
+      expect(await storage.get(), 'fresh-tok');
+      expect(await storage.getRefresh(), 'refresh-2');
     });
 
     test('a rejected refresh token ends the session', () async {
-      await TokenStorage.save('expired-tok', refreshToken: 'revoked');
-      var loggedOut = false;
-      ApiService.onSessionExpired = () => loggedOut = true;
-
-      ApiClient.client = MockClient((req) async {
-        if (req.url.path == '/api/auth/refresh') {
-          return http.Response(jsonEncode({'error': 'nope'}), 401);
+      final container = _container((req) {
+        if (req.uri.path == '/api/auth/refresh') {
+          return (401, {'error': 'nope'});
         }
-        return http.Response('', 401);
+        return (401, '');
       });
+      await _signIn(container, 'expired-tok', refreshToken: 'revoked');
 
       await expectLater(
-        UsersApi.getMyProfile(),
+        container.read(usersApiProvider).getMyProfile(),
         throwsA(isA<SessionExpiredException>()),
       );
-      expect(loggedOut, isTrue);
-      expect(await TokenStorage.get(), isNull);
-      expect(await TokenStorage.getRefresh(), isNull);
+      _expectSessionExpired(container);
+      expect(await storage.get(), isNull);
+      expect(await storage.getRefresh(), isNull);
     });
 
     test('concurrent 401s share a single refresh', () async {
-      await TokenStorage.save('expired-tok', refreshToken: 'refresh-1');
-
       var refreshCalls = 0;
-      ApiClient.client = MockClient((req) async {
-        if (req.url.path == '/api/auth/refresh') {
+      final container = _container((req) {
+        if (req.uri.path == '/api/auth/refresh') {
           refreshCalls++;
-          return http.Response(
-            jsonEncode({
-              'token': 'fresh-tok',
-              'refresh_token': 'refresh-2',
-              'expires_in': 3600,
-              'user': {'user_id': 'u1', 'username': 'lucho'},
-            }),
-            200,
-          );
+          return (200, _freshSession);
         }
         if (req.headers['Authorization'] == 'Bearer fresh-tok') {
-          return http.Response(jsonEncode({'events': []}), 200);
+          return (200, {'events': []});
         }
-        return http.Response('', 401);
+        return (401, '');
       });
+      await _signIn(container, 'expired-tok', refreshToken: 'refresh-1');
+      final feed = container.read(feedApiProvider);
 
-      await Future.wait([
-        FeedApi.getFeed(),
-        FeedApi.getFeed(),
-        FeedApi.getFeed(),
+      final pages = await Future.wait([
+        feed.getFeed(),
+        feed.getFeed(),
+        feed.getFeed(),
       ]);
 
       // Refresh tokens rotate on use: three refreshes would spend three
       // tokens and invalidate the last two.
       expect(refreshCalls, 1);
+      expect(pages, hasLength(3));
+      expect(pages.map((p) => p.events), everyElement(isEmpty));
+      expect(container.read(authProvider.notifier).sessionExpired, isFalse);
     });
   });
 
   group('feed pagination', () {
     test('uses the opaque cursor from the API, not a timestamp', () async {
-      await TokenStorage.save('tok123');
-
       final requested = <String?>[];
-      ApiClient.client = MockClient((req) async {
-        requested.add(req.url.queryParameters['cursor']);
-        return http.Response(
-          jsonEncode({
+      final container = _container((req) {
+        requested.add(req.uri.queryParameters['cursor']);
+        return (
+          200,
+          {
             'events': [
               {
                 'checkin_id': 'c1',
@@ -265,28 +291,28 @@ void main() {
               },
             ],
             'next_cursor': 'opaque-token-2',
-          }),
-          200,
+          },
         );
       });
+      await _signIn(container, 'tok123');
+      final feed = container.read(feedApiProvider);
 
-      final first = await FeedApi.getFeed();
+      final first = await feed.getFeed();
       expect(first.events, hasLength(1));
       expect(first.nextCursor, 'opaque-token-2');
       expect(first.hasMore, isTrue);
 
-      await FeedApi.getFeed(cursor: first.nextCursor);
+      await feed.getFeed(cursor: first.nextCursor);
       expect(requested, [null, 'opaque-token-2']);
     });
 
     test('a null next_cursor marks the end of the feed', () async {
-      await TokenStorage.save('tok123');
-      ApiClient.client = MockClient(
-        (req) async =>
-            http.Response(jsonEncode({'events': [], 'next_cursor': null}), 200),
+      final container = _container(
+        (req) => (200, {'events': [], 'next_cursor': null}),
       );
+      await _signIn(container, 'tok123');
 
-      final page = await FeedApi.getFeed();
+      final page = await container.read(feedApiProvider).getFeed();
       expect(page.hasMore, isFalse);
       expect(page.nextCursor, isNull);
     });
@@ -294,42 +320,40 @@ void main() {
 
   group('checkin 2-phase API calls', () {
     test('initiateCheckIn returns CheckInInitiation on 201', () async {
-      await TokenStorage.save('tok123');
-      ApiClient.client = MockClient((req) async {
-        expect(req.url.path, '/api/places/p1/checkin/initiate');
-        final body = jsonDecode(req.body);
+      final container = _container((req) {
+        expect(req.uri.path, '/api/places/p1/checkin/initiate');
+        final body = req.data as Map;
         expect(body['lat'], 19.4);
         expect(body['lon'], -99.1);
-        return http.Response(
-          jsonEncode({
+        return (
+          201,
+          {
             'checkin_nonce': 'nonce-xyz',
             'photo_key': 'photos/p1_chk.jpg',
             'upload_url': 'http://localhost:9000/bucket/key',
-          }),
-          201,
+          },
         );
       });
+      await _signIn(container, 'tok123');
 
-      final res = await CheckInApi.initiateCheckIn(
-        placeId: 'p1',
-        lat: 19.4,
-        lon: -99.1,
-      );
+      final res = await container
+          .read(checkInApiProvider)
+          .initiateCheckIn(placeId: 'p1', lat: 19.4, lon: -99.1);
       expect(res.checkinNonce, 'nonce-xyz');
       expect(res.photoKey, 'photos/p1_chk.jpg');
       expect(res.uploadUrl, 'http://localhost:9000/bucket/key');
     });
 
     test('confirmCheckIn returns ConfirmCheckInResult on 200', () async {
-      await TokenStorage.save('tok123');
-      ApiClient.client = MockClient((req) async {
-        expect(req.url.path, '/api/places/p1/checkin/confirm');
-        final body = jsonDecode(req.body);
+      final container = _container((req) {
+        expect(req.uri.path, '/api/places/p1/checkin/confirm');
+        final body = req.data as Map;
         expect(body['checkin_nonce'], 'nonce-xyz');
         expect(body['photo_key'], 'photos/p1_chk.jpg');
         expect(body['photo_is_permanent'], true);
-        return http.Response(
-          jsonEncode({
+        return (
+          200,
+          {
             'checkin': {
               'checkin_id': 'c1',
               'user_id': 'u1',
@@ -354,17 +378,19 @@ void main() {
               'multiplier': 1.5,
             },
             'is_first_of_day': true,
-          }),
-          200,
+          },
         );
       });
+      await _signIn(container, 'tok123');
 
-      final res = await CheckInApi.confirmCheckIn(
-        placeId: 'p1',
-        checkinNonce: 'nonce-xyz',
-        photoKey: 'photos/p1_chk.jpg',
-        photoIsPermanent: true,
-      );
+      final res = await container
+          .read(checkInApiProvider)
+          .confirmCheckIn(
+            placeId: 'p1',
+            checkinNonce: 'nonce-xyz',
+            photoKey: 'photos/p1_chk.jpg',
+            photoIsPermanent: true,
+          );
       expect(res.checkin.checkinId, 'c1');
       expect(res.pointsBreakdown.total, 30);
       expect(res.streak.weeksCurrent, 2);
@@ -373,15 +399,15 @@ void main() {
 
   group('Reports and Blocking', () {
     test('createReport posts to /api/reports and parses Report', () async {
-      await TokenStorage.save('tok123');
-      ApiClient.client = MockClient((req) async {
-        expect(req.url.path, '/api/reports');
-        final body = jsonDecode(req.body);
+      final container = _container((req) {
+        expect(req.uri.path, '/api/reports');
+        final body = req.data as Map;
         expect(body['target_type'], 'CHECKIN');
         expect(body['target_id'], 'chk-1');
         expect(body['reason'], 'INAPPROPRIATE_CONTENT');
-        return http.Response(
-          jsonEncode({
+        return (
+          201,
+          {
             'report_id': 'rep-1',
             'reporter_id': 'u1',
             'target_type': 'CHECKIN',
@@ -390,33 +416,36 @@ void main() {
             'notes': 'Spam',
             'status': 'PENDING',
             'created_at': '2026-09-16T22:00:00Z',
-          }),
-          201,
+          },
         );
       });
+      await _signIn(container, 'tok123');
 
-      final report = await MiscApi.createReport(
-        const CreateReportRequest(
-          targetType: 'CHECKIN',
-          targetId: 'chk-1',
-          reason: 'INAPPROPRIATE_CONTENT',
-          comment: 'Spam',
-        ),
-      );
+      final report = await container
+          .read(miscApiProvider)
+          .createReport(
+            const CreateReportRequest(
+              targetType: 'CHECKIN',
+              targetId: 'chk-1',
+              reason: 'INAPPROPRIATE_CONTENT',
+              comment: 'Spam',
+            ),
+          );
       expect(report.reportId, 'rep-1');
       expect(report.status, 'PENDING');
     });
 
     test('blockUser and unblockUser call respective endpoints', () async {
-      await TokenStorage.save('tok123');
       final calls = <String>[];
-      ApiClient.client = MockClient((req) async {
-        calls.add('${req.method} ${req.url.path}');
-        return http.Response('', 204);
+      final container = _container((req) {
+        calls.add('${req.method} ${req.uri.path}');
+        return (204, '');
       });
+      await _signIn(container, 'tok123');
+      final users = container.read(usersApiProvider);
 
-      await UsersApi.blockUser('u-bad');
-      await UsersApi.unblockUser('u-bad');
+      await users.blockUser('u-bad');
+      await users.unblockUser('u-bad');
 
       expect(calls, [
         'POST /api/users/u-bad/block',
@@ -426,57 +455,58 @@ void main() {
   });
 
   group('HTTP error codes and custom handling', () {
-    test('403 account suspended throws ApiException with Spanish message', () async {
-      await TokenStorage.save('tok123');
-      ApiClient.client = MockClient(
-        (req) async => http.Response(jsonEncode({}), 403),
-      );
+    test(
+      '403 account suspended throws ApiException with Spanish message',
+      () async {
+        final container = _container((req) => (403, <String, Object?>{}));
+        await _signIn(container, 'tok123');
 
-      expect(
-        () => CheckInApi.getMyCheckIns(),
-        throwsA(
-          isA<ApiException>()
-              .having((e) => e.statusCode, 'statusCode', 403)
-              .having(
-                (e) => e.message,
-                'message',
-                contains('Tu cuenta está suspendida'),
-              ),
-        ),
-      );
-    });
+        await expectLater(
+          container.read(checkInApiProvider).getMyCheckIns(),
+          throwsA(
+            isA<ApiException>()
+                .having((e) => e.statusCode, 'statusCode', 403)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('Tu cuenta está suspendida'),
+                ),
+          ),
+        );
+      },
+    );
 
-    test('404 user/resource not found throws ApiException with Spanish message', () async {
-      await TokenStorage.save('tok123');
-      ApiClient.client = MockClient(
-        (req) async => http.Response(jsonEncode({}), 404),
-      );
+    test(
+      '404 user/resource not found throws ApiException with Spanish message',
+      () async {
+        final container = _container((req) => (404, <String, Object?>{}));
+        await _signIn(container, 'tok123');
 
-      expect(
-        () => UsersApi.getPublicProfile('nonexistent'),
-        throwsA(
-          isA<ApiException>()
-              .having((e) => e.statusCode, 'statusCode', 404)
-              .having(
-                (e) => e.message,
-                'message',
-                contains('Usuario no encontrado'),
-              ),
-        ),
-      );
-    });
+        await expectLater(
+          container.read(usersApiProvider).getPublicProfile('nonexistent'),
+          throwsA(
+            isA<ApiException>()
+                .having((e) => e.statusCode, 'statusCode', 404)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('Usuario no encontrado'),
+                ),
+          ),
+        );
+      },
+    );
 
     test('409 conflict returns server error message', () async {
-      await TokenStorage.save('tok123');
-      ApiClient.client = MockClient(
-        (req) async => http.Response(
-          jsonEncode({'error': 'Ya hiciste check-in en este lugar hoy'}),
-          409,
-        ),
+      final container = _container(
+        (req) => (409, {'error': 'Ya hiciste check-in en este lugar hoy'}),
       );
+      await _signIn(container, 'tok123');
 
-      expect(
-        () => CheckInApi.initiateCheckIn(placeId: 'p1', lat: 10, lon: 10),
+      await expectLater(
+        container
+            .read(checkInApiProvider)
+            .initiateCheckIn(placeId: 'p1', lat: 10, lon: 10),
         throwsA(
           isA<ApiException>()
               .having((e) => e.statusCode, 'statusCode', 409)
@@ -489,62 +519,71 @@ void main() {
       );
     });
 
-    test('422 validation error returns default Spanish message when empty', () async {
-      await TokenStorage.save('tok123');
-      ApiClient.client = MockClient(
-        (req) async => http.Response(jsonEncode({}), 422),
-      );
+    test(
+      '422 validation error returns default Spanish message when empty',
+      () async {
+        final container = _container((req) => (422, <String, Object?>{}));
+        await _signIn(container, 'tok123');
 
-      expect(
-        () => CheckInApi.initiateCheckIn(placeId: 'p1', lat: 10, lon: 10),
-        throwsA(
-          isA<ApiException>()
-              .having((e) => e.statusCode, 'statusCode', 422)
-              .having(
-                (e) => e.message,
-                'message',
-                contains('No fue posible completar la solicitud'),
-              ),
-        ),
-      );
-    });
+        await expectLater(
+          container
+              .read(checkInApiProvider)
+              .initiateCheckIn(placeId: 'p1', lat: 10, lon: 10),
+          throwsA(
+            isA<ApiException>()
+                .having((e) => e.statusCode, 'statusCode', 422)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('No fue posible completar la solicitud'),
+                ),
+          ),
+        );
+      },
+    );
 
-    test('401 account no longer active clears tokens and throws ApiException', () async {
-      await TokenStorage.save('tok123', refreshToken: 'ref123');
-      var expired = false;
-      ApiService.onSessionExpired = () => expired = true;
+    test(
+      '401 account no longer active clears tokens and throws ApiException',
+      () async {
+        final seen = <String>[];
+        final container = _container((req) {
+          seen.add('${req.method} ${req.uri.path}');
+          return (401, {'error': 'account no longer active'});
+        });
+        await _signIn(container, 'tok123', refreshToken: 'ref123');
 
-      ApiClient.client = MockClient(
-        (req) async => http.Response(
-          jsonEncode({'error': 'account no longer active'}),
-          401,
-        ),
-      );
+        await expectLater(
+          container.read(usersApiProvider).getMyProfile(),
+          throwsA(
+            isA<ApiException>()
+                .having((e) => e.statusCode, 'statusCode', 401)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  'Tu cuenta ha sido eliminada.',
+                ),
+          ),
+        );
 
-      expect(
-        () => UsersApi.getMyProfile(),
-        throwsA(
-          isA<ApiException>()
-              .having((e) => e.statusCode, 'statusCode', 401)
-              .having(
-                (e) => e.message,
-                'message',
-                'Tu cuenta ha sido eliminada.',
-              ),
-        ),
-      );
+        expect(seen, ['GET /api/me']);
+        _expectSessionExpired(container);
+        expect(await storage.get(), isNull);
+        expect(await storage.getRefresh(), isNull);
+      },
+    );
+  });
 
-      // Verify session expired callback and cleared tokens
-      await pumpEventQueue();
-      expect(expired, isTrue);
-      expect(await TokenStorage.get(), isNull);
-    });
+  test('uploadDioProvider carries no auth and no base URL', () {
+    final upload = ProviderContainer.test().read(uploadDioProvider);
+    expect(upload.interceptors.whereType<AuthInterceptor>(), isEmpty);
+    expect(upload.options.baseUrl, isEmpty);
   });
 
   group('sanitizeUploadUrl', () {
     test('rewrites localhost:9000 to 10.0.2.2:9000', () {
-      const original = 'http://localhost:9000/candela-photos/photo.jpg?token=abc';
-      final sanitized = ApiService.sanitizeUploadUrl(original);
+      const original =
+          'http://localhost:9000/candela-photos/photo.jpg?token=abc';
+      final sanitized = ApiClient.sanitizeUploadUrl(original);
       expect(
         sanitized,
         'http://10.0.2.2:9000/candela-photos/photo.jpg?token=abc',
@@ -553,7 +592,7 @@ void main() {
 
     test('rewrites minio:9000 to 10.0.2.2:9000', () {
       const original = 'http://minio:9000/candela-photos/photo.jpg?token=xyz';
-      final sanitized = ApiService.sanitizeUploadUrl(original);
+      final sanitized = ApiClient.sanitizeUploadUrl(original);
       expect(
         sanitized,
         'http://10.0.2.2:9000/candela-photos/photo.jpg?token=xyz',
@@ -562,7 +601,7 @@ void main() {
 
     test('leaves external or cloud URLs unchanged', () {
       const original = 'https://s3.amazonaws.com/bucket/photo.jpg';
-      final sanitized = ApiService.sanitizeUploadUrl(original);
+      final sanitized = ApiClient.sanitizeUploadUrl(original);
       expect(sanitized, original);
     });
   });

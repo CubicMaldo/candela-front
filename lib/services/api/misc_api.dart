@@ -1,26 +1,23 @@
 import '../../models.dart';
-import '../auth_service.dart';
 import 'api_client.dart';
 
 class MiscApi {
+  const MiscApi(this._api);
 
-  static Future<RankingResponse> getGlobalRanking() async {
-    final j = await ApiClient.get('/api/rankings/global');
+  final ApiClient _api;
+
+  Future<RankingResponse> getGlobalRanking() async {
+    final j = await _api.get('/api/rankings/global');
     return RankingResponse.fromJson(ApiClient.asMap(j));
   }
 
-  static Future<RankingResponse> getFriendsRanking() async {
-    final j = await ApiClient.get('/api/rankings/friends');
+  Future<RankingResponse> getFriendsRanking() async {
+    final j = await _api.get('/api/rankings/friends');
     return RankingResponse.fromJson(ApiClient.asMap(j));
   }
 
-  
-  static Future<Report> createReport(CreateReportRequest request) async {
-    final j = await ApiClient.post('/api/reports', request.toJson());
+  Future<Report> createReport(CreateReportRequest request) async {
+    final j = await _api.post('/api/reports', request.toJson());
     return Report.fromJson(ApiClient.asMap(j));
   }
-
-  
-
 }
-

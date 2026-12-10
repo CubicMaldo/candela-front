@@ -1,19 +1,23 @@
+import 'package:dio/dio.dart';
+
 import '../../models.dart';
-import '../auth_service.dart';
 import 'api_client.dart';
 
 class PlansApi {
+  const PlansApi(this._api);
+
+  final ApiClient _api;
 
   /// Proposes a plan. [targetUserId] is required only for
   /// [PlanVisibility.invite]; open (public/friends) plans leave it null.
-  static Future<Plan> createPlan({
+  Future<Plan> createPlan({
     String? targetUserId,
     required String placeId,
     required String message,
     required int deadlineHours,
     PlanVisibility visibility = PlanVisibility.invite,
   }) async {
-    final j = await ApiClient.post('/api/plans', {
+    final j = await _api.post('/api/plans', {
       'target_user_id': ?targetUserId,
       'place_id': placeId,
       'message': message,
@@ -24,56 +28,56 @@ class PlansApi {
   }
 
   /// Joins an open plan as a participant.
-  static Future<Plan> joinPlan(String planId) async {
-    final j = await ApiClient.post('/api/plans/$planId/join');
+  Future<Plan> joinPlan(String planId) async {
+    final j = await _api.post('/api/plans/$planId/join');
     return Plan.fromJson(ApiClient.asMap(j));
   }
 
   /// Open plans near (lat, lon) the user can join — for the map.
-  static Future<List<OpenPlan>> discoverOpenPlans({
+  Future<List<OpenPlan>> discoverOpenPlans({
     required double lat,
     required double lon,
+    CancelToken? cancelToken,
   }) async {
-    final j = await ApiClient.get('/api/plans/discover?lat=$lat&lon=$lon');
+    final j = await _api.get(
+      '/api/plans/discover?lat=$lat&lon=$lon',
+      cancelToken: cancelToken,
+    );
     final m = ApiClient.asMap(j);
     return (m['plans'] as List? ?? const [])
         .map((e) => OpenPlan.fromJson(e as Map<String, dynamic>))
         .toList();
   }
 
-  static Future<List<Plan>> getIncomingPlans() async {
-    final j = await ApiClient.get('/api/plans/incoming');
+  Future<List<Plan>> getIncomingPlans() async {
+    final j = await _api.get('/api/plans/incoming');
     final m = ApiClient.asMap(j);
     return (m['plans'] as List? ?? const [])
         .map((e) => Plan.fromJson(e as Map<String, dynamic>))
         .toList();
   }
 
-  static Future<List<Plan>> getOutgoingPlans() async {
-    final j = await ApiClient.get('/api/plans/outgoing');
+  Future<List<Plan>> getOutgoingPlans() async {
+    final j = await _api.get('/api/plans/outgoing');
     final m = ApiClient.asMap(j);
     return (m['plans'] as List? ?? const [])
         .map((e) => Plan.fromJson(e as Map<String, dynamic>))
         .toList();
   }
 
-  static Future<Plan> getPlanById(String planId) async {
-    final j = await ApiClient.get('/api/plans/$planId');
+  Future<Plan> getPlanById(String planId) async {
+    final j = await _api.get('/api/plans/$planId');
     return Plan.fromJson(ApiClient.asMap(j));
   }
 
-  static Future<Plan> acceptPlan(String planId) async {
-    final j = await ApiClient.post('/api/plans/$planId/accept');
+  Future<Plan> acceptPlan(String planId) async {
+    final j = await _api.post('/api/plans/$planId/accept');
     return Plan.fromJson(ApiClient.asMap(j));
   }
 
   // Both respond 204 No Content — nothing to parse.
-  static Future<void> declinePlan(String planId) =>
-      ApiClient.post('/api/plans/$planId/decline');
+  Future<void> declinePlan(String planId) =>
+      _api.post('/api/plans/$planId/decline');
 
-  static Future<void> cancelPlan(String planId) =>
-      ApiClient.delete('/api/plans/$planId');
-
-  
+  Future<void> cancelPlan(String planId) => _api.delete('/api/plans/$planId');
 }
-

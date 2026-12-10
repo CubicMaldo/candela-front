@@ -1,7 +1,6 @@
 import 'enums.dart';
 import 'checkin.dart';
 
-
 // ─── PointsBreakdown (confirm response) ──────────────────────────────────────
 class PointsBreakdown {
   final int base;
@@ -39,7 +38,6 @@ class PointsBreakdown {
   };
 }
 
-
 // ─── StreakStatus (confirm response) ─────────────────────────────────────────
 class StreakStatus {
   final int weeksCurrent;
@@ -64,7 +62,6 @@ class StreakStatus {
     'multiplier': multiplier,
   };
 }
-
 
 // ─── CheckInResult (the `checkin` object in confirm response) ────────────────
 class CheckInResult {
@@ -124,7 +121,6 @@ class CheckInResult {
   };
 }
 
-
 // ─── ConfirmCheckInResult (full POST confirm response) ───────────────────────
 class ConfirmCheckInResult {
   final CheckInResult checkin;
@@ -165,7 +161,6 @@ class ConfirmCheckInResult {
   };
 }
 
-
 // ─── CheckInInitiation (POST .../checkin/initiate response) ──────────────────
 class CheckInInitiation {
   final String checkinNonce;
@@ -185,7 +180,6 @@ class CheckInInitiation {
         uploadUrl: (j['upload_url'] ?? '').toString(),
       );
 }
-
 
 // ─── Rankings ────────────────────────────────────────────────────────────────
 class RankingEntry {
@@ -250,7 +244,6 @@ class RankingResponse {
   }
 }
 
-
 // ─── Reports ─────────────────────────────────────────────────────────────────
 class Report {
   final String reportId;
@@ -285,7 +278,6 @@ class CreateReportRequest {
   };
 }
 
-
 // ─── Friend request ───────────────────────────────────────────────────────────
 class FriendRequest {
   final FeedUser user;
@@ -298,4 +290,3 @@ class FriendRequest {
     createdAt: parseDateOrNull(j['created_at']),
   );
 }
-

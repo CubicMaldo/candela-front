@@ -1,29 +1,24 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/network_providers.dart';
+import '../providers/auth_provider.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:go_router/go_router.dart';
+import '../router/routes.dart';
 import '../theme.dart';
-import 'package:candela_front/services/api/api_client.dart';
-import 'package:candela_front/services/api/auth_api.dart';
-import 'package:candela_front/services/api/users_api.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
-import 'package:candela_front/services/api/checkin_api.dart';
-import 'package:candela_front/services/api/misc_api.dart';
 import '../services/auth_service.dart';
 import '../services/google_signin_service.dart';
-import '../app/home_shell.dart';
-import '../app/widgets.dart' show CandelaBackButton;
+import '../app/widgets.dart' show ButtonKind, CandelaBackButton, CandelaButton;
 import 'google_flow_button.dart';
 import 'widgets.dart';
 
-class LoginScreen extends StatefulWidget {
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _emailFocus = FocusNode();
@@ -54,17 +49,10 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      final result = await AuthApi.login(
-        email: _emailCtrl.text.trim(),
-        password: _passwordCtrl.text,
-      );
-      await TokenStorage.saveSession(result);
-      if (!mounted) return;
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const HomeShell()),
-        (_) => false,
-      );
+      final result = await ref
+          .read(authApiProvider)
+          .login(email: _emailCtrl.text.trim(), password: _passwordCtrl.text);
+      await ref.read(authProvider.notifier).setAuthenticated(result);
     } on ApiException catch (e) {
       setState(() {
         _error = e.message;
@@ -79,9 +67,11 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AlwaysNight(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     return Scaffold(
-      backgroundColor: candelaNight,
       resizeToAvoidBottomInset: true,
       body: SafeArea(
         child: Padding(
@@ -94,40 +84,30 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const CandelaBackButton(dark: true),
-              const SizedBox(height: 28),
+              const CandelaBackButton(),
+              const SizedBox(height: 32),
+              Text('Entrar', style: displayType(CandelaPalette.night.t1)),
+              const SizedBox(height: 8),
               Text(
-                'Entrar',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  color: textDarkPrimary,
-                ),
+                'Vuelve a lo que está prendido',
+                style: candelaType(size: 15, color: CandelaPalette.night.t2),
               ),
-              const SizedBox(height: 6),
-              Text(
-                'Vuelve a lo que está prendido.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w400,
-                  color: textDarkSecondary,
-                ),
-              ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 32),
               CandelaTextField(
-                label: 'Correo electrónico',
+                label: 'Correo',
                 hint: 'tucorreo@email.com',
                 controller: _emailCtrl,
                 focusNode: _emailFocus,
                 keyboardType: TextInputType.emailAddress,
               ),
-              const SizedBox(height: spacingCardGap),
+              const SizedBox(height: 16),
               CandelaTextField(
                 label: 'Contraseña',
                 hint: 'Tu contraseña',
                 controller: _passwordCtrl,
                 focusNode: _passwordFocus,
                 obscureText: _obscure,
+                error: _error != null,
                 keyboardType: TextInputType.visiblePassword,
                 suffixIcon: GestureDetector(
                   onTap: () => setState(() => _obscure = !_obscure),
@@ -136,12 +116,12 @@ class _LoginScreenState extends State<LoginScreen> {
                         ? Icons.visibility_off_outlined
                         : Icons.visibility_outlined,
                     size: 20,
-                    color: textDarkSecondary,
+                    color: CandelaPalette.night.t2,
                   ),
                 ),
               ),
               if (_error != null) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 CandelaErrorBanner(_error!),
               ],
               const Spacer(),
@@ -151,6 +131,16 @@ class _LoginScreenState extends State<LoginScreen> {
                   label: 'Entrar',
                   loading: _loading,
                   onTap: _canSubmit ? _login : null,
+                ),
+              ),
+              const SizedBox(height: spacingCardGap),
+              Center(
+                child: CandelaButton(
+                  label: 'Crear una cuenta',
+                  kind: ButtonKind.quiet,
+                  height: 44,
+                  expand: false,
+                  onTap: () => context.push(Routes.join),
                 ),
               ),
               if (GoogleSignInService.isConfigured) ...[

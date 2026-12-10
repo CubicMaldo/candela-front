@@ -1,15 +1,10 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/network_providers.dart';
+import '../providers/profile_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../models.dart';
-import 'package:candela_front/services/api/api_client.dart';
-import 'package:candela_front/services/api/auth_api.dart';
-import 'package:candela_front/services/api/users_api.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
-import 'package:candela_front/services/api/checkin_api.dart';
-import 'package:candela_front/services/api/misc_api.dart';
 import '../services/auth_service.dart';
 import 'widgets.dart';
 
@@ -17,47 +12,32 @@ import 'widgets.dart';
 /// While a photo's event is still active it can be pinned as permanent
 /// (PATCH /api/checkins/:id/permanent); once the event closes the API rejects
 /// the change and the decision is final.
-class CheckInHistoryScreen extends StatefulWidget {
-  final User profile;
-  const CheckInHistoryScreen({required this.profile, super.key});
+class CheckInHistoryScreen extends ConsumerWidget {
+  const CheckInHistoryScreen({super.key});
 
-  @override
-  State<CheckInHistoryScreen> createState() => _CheckInHistoryScreenState();
-}
-
-class _CheckInHistoryScreenState extends State<CheckInHistoryScreen> {
-  late Future<List<MyCheckIn>> _history;
-
-  @override
-  void initState() {
-    super.initState();
-    _history = CheckInApi.getMyCheckIns(limit: 50);
-  }
-
-  Future<void> _togglePermanent(MyCheckIn checkIn) async {
+  Future<void> _togglePermanent(BuildContext context, MyCheckIn checkIn) async {
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
-      final permanent = await CheckInApi.setPhotoPermanent(
-        checkIn.checkinId,
-        !checkIn.photoIsPermanent,
-      );
-      if (!mounted) return;
+      final permanent = await container
+          .read(checkInApiProvider)
+          .setPhotoPermanent(checkIn.checkinId, !checkIn.photoIsPermanent);
+      container
+        ..invalidate(myCheckInsProvider)
+        ..invalidate(myProfileProvider);
+      if (!context.mounted) return;
       showToast(
         context,
         permanent
             ? 'Foto guardada en tu historial.'
             : 'La foto vuelve a ser efímera.',
       );
-      setState(() {
-        _history = CheckInApi.getMyCheckIns(limit: 50);
-      });
     } on ApiException catch (e) {
-      if (!mounted) return;
-      showToast(context, e.message);
+      if (context.mounted) showToast(context, e.message);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -66,13 +46,14 @@ class _CheckInHistoryScreenState extends State<CheckInHistoryScreen> {
             const ScreenHeader(title: 'Tu historial', showBack: true),
             Expanded(
               child: AsyncView<List<MyCheckIn>>(
-                future: _history,
+                future: ref.watch(myCheckInsProvider.future),
                 errorTitle: 'No se pudo cargar tu historial',
                 loading: const ListSkeleton(),
+                onRetry: () => ref.invalidate(myCheckInsProvider),
                 builder: (events) {
                   if (events.isEmpty) {
                     return const EmptyState(
-                      icon: Icons.local_fire_department_outlined,
+                      icon: Icons.history_rounded,
                       title: 'Aún no tienes check-ins',
                       message: 'Cuando te prendas en un lugar, lo verás aquí.',
                     );
@@ -85,11 +66,11 @@ class _CheckInHistoryScreenState extends State<CheckInHistoryScreen> {
                       24,
                     ),
                     itemCount: events.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(height: spacingCardGap),
+                    separatorBuilder: (_, _) => const Hairline(inset: 56),
                     itemBuilder: (_, i) => _HistoryRow(
                       checkIn: events[i],
-                      onTogglePermanent: () => _togglePermanent(events[i]),
+                      onTogglePermanent: () =>
+                          _togglePermanent(context, events[i]),
                     ),
                   );
                 },
@@ -109,13 +90,14 @@ class _HistoryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final p = context.palette;
     final photoUrl = checkIn.photoUrl;
-    return AppCard(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(radiusMedium),
+            borderRadius: BorderRadius.circular(radiusSmall),
             child: SizedBox(
               width: 44,
               height: 44,
@@ -123,9 +105,9 @@ class _HistoryRow extends StatelessWidget {
                   ? CachedNetworkImage(
                       imageUrl: photoUrl,
                       fit: BoxFit.cover,
-                      errorWidget: (_, _, _) => const _FlameTile(),
+                      errorWidget: (_, _, _) => const _MarkTile(),
                     )
-                  : const _FlameTile(),
+                  : const _MarkTile(),
             ),
           ),
           const SizedBox(width: 12),
@@ -137,16 +119,16 @@ class _HistoryRow extends StatelessWidget {
                   checkIn.place.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+                  style: candelaType(
+                    size: 15,
+                    weight: FontWeight.w500,
+                    color: p.t1,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   '${timeAgo(checkIn.checkedInAt)} · +${checkIn.pointsAwarded} pts',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: secondaryOn(context),
-                  ),
+                  style: candelaType(size: 13, color: p.t2, tabular: true),
                 ),
               ],
             ),
@@ -162,9 +144,7 @@ class _HistoryRow extends StatelessWidget {
                     ? Icons.push_pin_rounded
                     : Icons.push_pin_outlined,
                 size: 18,
-                color: checkIn.photoIsPermanent
-                    ? candelaAmber
-                    : secondaryOn(context),
+                color: checkIn.photoIsPermanent ? p.t1 : p.t3,
               ),
             ),
         ],
@@ -173,19 +153,16 @@ class _HistoryRow extends StatelessWidget {
   }
 }
 
-class _FlameTile extends StatelessWidget {
-  const _FlameTile();
+class _MarkTile extends StatelessWidget {
+  const _MarkTile();
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
-      color: candelaAmber.withValues(alpha: 0.12),
-      child: const Icon(
-        Icons.local_fire_department_rounded,
-        color: candelaAmber,
-        size: 22,
-      ),
+      color: p.s2,
+      alignment: Alignment.center,
+      child: BrandMark(size: 20, color: p.t3, point: p.t3),
     );
   }
 }
-

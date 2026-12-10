@@ -228,10 +228,7 @@ void main() {
     });
 
     test('handles missing or zero bonus fields', () {
-      final pb = PointsBreakdown.fromJson({
-        'total': 20,
-        'base': 20,
-      });
+      final pb = PointsBreakdown.fromJson({'total': 20, 'base': 20});
       expect(pb.multiplier, 1.0);
       expect(pb.weeklyBonus, 0);
       expect(pb.planBonus, 0);
@@ -365,11 +362,7 @@ void main() {
           'weekly_bonus': 0,
           'plan_bonus': 0,
         },
-        'streak': {
-          'weeks_current': 3,
-          'week_checkins': 1,
-          'multiplier': 1.5,
-        },
+        'streak': {'weeks_current': 3, 'week_checkins': 1, 'multiplier': 1.5},
         'is_first_of_day': true,
         'photo_view_url': 'http://example.com/view.jpg',
       };
@@ -390,11 +383,7 @@ void main() {
   group('FeedCursor', () {
     test('encodes and decodes valid components', () {
       final now = DateTime.utc(2026, 9, 16, 21, 30);
-      final cursor = FeedCursor(
-        layer: 1,
-        checkedInAt: now,
-        eventId: 'evt-456',
-      );
+      final cursor = FeedCursor(layer: 1, checkedInAt: now, eventId: 'evt-456');
 
       final encoded = cursor.encode();
       expect(encoded, isNotEmpty);
@@ -413,11 +402,7 @@ void main() {
 
     test('toJson and fromJson work cleanly', () {
       final now = DateTime.utc(2026, 9, 16, 22, 0);
-      final cursor = FeedCursor(
-        layer: 2,
-        checkedInAt: now,
-        eventId: 'evt-789',
-      );
+      final cursor = FeedCursor(layer: 2, checkedInAt: now, eventId: 'evt-789');
       final json = cursor.toJson();
       expect(json['layer'], 2);
       expect(json['event_id'], 'evt-789');
@@ -462,11 +447,7 @@ void main() {
 
   group('StreakStatus serialization', () {
     test('roundtrips correctly', () {
-      final json = {
-        'weeks_current': 5,
-        'week_checkins': 2,
-        'multiplier': 1.5,
-      };
+      final json = {'weeks_current': 5, 'week_checkins': 2, 'multiplier': 1.5};
       final streak = StreakStatus.fromJson(json);
       expect(streak.weeksCurrent, 5);
       expect(streak.weekCheckins, 2);

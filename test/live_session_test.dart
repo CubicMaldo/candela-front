@@ -1,7 +1,7 @@
 @Tags(['live'])
 library;
 
-/// Exercises the real [ApiService] session handling against a running API.
+/// Exercises the real [ApiClient] session handling against a running API.
 ///
 /// Unlike the rest of the suite this talks to a live server, so it is tagged
 /// `live` and skipped unless one is reachable. Run it with:
@@ -13,47 +13,59 @@ library;
 /// a mocked 401 proves the branch is wired, but only a real expired JWT proves
 /// the server agrees the token is dead and that the stored refresh token can
 /// revive the session.
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
 
 import 'package:candela_front/config.dart';
+import 'package:candela_front/providers/auth_provider.dart';
+import 'package:candela_front/providers/network_providers.dart';
 import 'package:candela_front/services/api/api_client.dart';
-import 'package:candela_front/services/api/auth_api.dart';
-import 'package:candela_front/services/api/users_api.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
-import 'package:candela_front/services/api/checkin_api.dart';
-import 'package:candela_front/services/api/misc_api.dart';
 import 'package:candela_front/services/auth_service.dart';
 
 const _email = 'ana.garcia@example.com';
 const _password = 'password123';
 
+/// Raw client for calls that must bypass the app's session handling.
+final _raw = Dio(
+  BaseOptions(
+    baseUrl: apiBaseUrl,
+    connectTimeout: const Duration(seconds: 3),
+    validateStatus: (_) => true,
+  ),
+);
+
 Future<bool> _serverIsUp() async {
   try {
-    final res = await http
-        .get(Uri.parse('$apiBaseUrl/health'))
-        .timeout(const Duration(seconds: 3));
-    return res.statusCode == 200;
-  } catch (_) {
+    return (await _raw.get<Object?>('/health')).statusCode == 200;
+  } on DioException {
     return false;
   }
 }
 
 /// Seconds the access token lives, as the server itself reports it.
 Future<int> _accessTokenTtl() async {
-  final res = await http.post(
-    Uri.parse('$apiBaseUrl/api/auth/login'),
-    headers: const {'Content-Type': 'application/json'},
-    body: jsonEncode({'email': _email, 'password': _password}),
+  final res = await _raw.post<Map<String, dynamic>>(
+    '/api/auth/login',
+    data: {'email': _email, 'password': _password},
   );
-  return (jsonDecode(res.body)['expires_in'] as num).toInt();
+  return (res.data!['expires_in'] as num).toInt();
 }
+
+Future<AuthResult> _signIn(ProviderContainer container) async {
+  final result = await container
+      .read(authApiProvider)
+      .login(email: _email, password: _password);
+  await container.read(tokenStorageProvider).saveSession(result);
+  expect(await container.read(authProvider.future), AuthStatus.authenticated);
+  return result;
+}
+
+bool _loggedOut(ProviderContainer container) =>
+    container.read(authProvider.notifier).sessionExpired;
 
 void main() {
   // The binding is needed for the secure-storage platform channel, but it also
@@ -68,6 +80,7 @@ void main() {
   const secureChannel = MethodChannel(
     'plugins.it_nomads.com/flutter_secure_storage',
   );
+  const storage = TokenStorage();
 
   setUpAll(() async {
     if (!await _serverIsUp()) {
@@ -80,7 +93,6 @@ void main() {
 
   setUp(() {
     secureStore.clear();
-    ApiClient.client = http.Client();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(secureChannel, (call) async {
           final args = (call.arguments as Map?)?.cast<String, dynamic>() ?? {};
@@ -109,19 +121,18 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(secureChannel, null);
-    ApiService.onSessionExpired = null;
   });
 
   test('login stores both tokens', () async {
-    final result = await AuthApi.login(email: _email, password: _password);
-    await TokenStorage.saveSession(result);
+    final container = ProviderContainer.test();
+    final result = await _signIn(container);
 
     expect(result.token, isNotEmpty);
     expect(result.refreshToken, isNotEmpty);
-    expect(await TokenStorage.get(), result.token);
-    expect(await TokenStorage.getRefresh(), result.refreshToken);
+    expect(await storage.get(), result.token);
+    expect(await storage.getRefresh(), result.refreshToken);
 
-    final me = await UsersApi.getMyProfile();
+    final me = await container.read(usersApiProvider).getMyProfile();
     expect(me.username, 'ana_garcia');
   });
 
@@ -137,22 +148,20 @@ void main() {
         return;
       }
 
-      final result = await AuthApi.login(email: _email, password: _password);
-      await TokenStorage.saveSession(result);
-
-      var loggedOut = false;
-      ApiService.onSessionExpired = () => loggedOut = true;
+      final container = ProviderContainer.test();
+      final result = await _signIn(container);
+      final users = container.read(usersApiProvider);
 
       // Works right away.
-      expect((await UsersApi.getMyProfile()).username, 'ana_garcia');
+      expect((await users.getMyProfile()).username, 'ana_garcia');
 
       // Let the access token actually die on the server.
       await Future<void>.delayed(Duration(seconds: ttl + 5));
 
       // The server now rejects the stored access token outright...
-      final rejected = await http.get(
-        Uri.parse('$apiBaseUrl/api/me'),
-        headers: {'Authorization': 'Bearer ${result.token}'},
+      final rejected = await _raw.get<Object?>(
+        '/api/me',
+        options: Options(headers: {'Authorization': 'Bearer ${result.token}'}),
       );
       expect(
         rejected.statusCode,
@@ -162,14 +171,18 @@ void main() {
       );
 
       // ...yet the client recovers without the caller noticing.
-      final profile = await UsersApi.getMyProfile();
+      final profile = await users.getMyProfile();
       expect(profile.username, 'ana_garcia');
-      expect(loggedOut, isFalse, reason: 'the user must not be kicked out');
+      expect(
+        _loggedOut(container),
+        isFalse,
+        reason: 'the user must not be kicked out',
+      );
 
       // The pair was rotated and persisted.
-      expect(await TokenStorage.get(), isNot(result.token));
-      expect(await TokenStorage.getRefresh(), isNot(result.refreshToken));
-      expect(await TokenStorage.get(), isNotNull);
+      expect(await storage.get(), isNot(result.token));
+      expect(await storage.getRefresh(), isNot(result.refreshToken));
+      expect(await storage.get(), isNotNull);
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
@@ -183,73 +196,68 @@ void main() {
         return;
       }
 
-      final result = await AuthApi.login(email: _email, password: _password);
-      await TokenStorage.saveSession(result);
-
-      var loggedOut = false;
-      ApiService.onSessionExpired = () => loggedOut = true;
+      final container = ProviderContainer.test();
+      final result = await _signIn(container);
+      final users = container.read(usersApiProvider);
 
       await Future<void>.delayed(Duration(seconds: ttl + 5));
 
       // Three screens refreshing at once is the ordinary case on app resume.
-      // Refresh tokens rotate on use, so without the shared in-flight future two
-      // of these would spend already-consumed tokens and end the session.
-      final results = await Future.wait([
-        UsersApi.getMyProfile(),
-        FeedApi.getFeed(),
-        UsersApi.getFriends(),
+      // Refresh tokens rotate on use, so without serialising the 401 handling
+      // two of these would spend already-consumed tokens and end the session.
+      final results = await Future.wait<Object>([
+        users.getMyProfile(),
+        container.read(feedApiProvider).getFeed(),
+        users.getFriends(),
       ]);
 
       expect(results, hasLength(3));
-      expect(loggedOut, isFalse, reason: 'concurrent refresh must not log out');
-      expect(await TokenStorage.getRefresh(), isNot(result.refreshToken));
+      expect(
+        _loggedOut(container),
+        isFalse,
+        reason: 'concurrent refresh must not log out',
+      );
+      expect(await storage.getRefresh(), isNot(result.refreshToken));
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
 
   test('a revoked refresh token ends the session cleanly', () async {
-    final result = await AuthApi.login(email: _email, password: _password);
-    await TokenStorage.saveSession(result);
+    final container = ProviderContainer.test();
+    final result = await _signIn(container);
 
     // Server-side logout revokes the refresh token; the access token is left
     // in place so the next call still presents a credential the server refuses.
-    await http.post(
-      Uri.parse('$apiBaseUrl/api/auth/logout'),
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({'refresh_token': result.refreshToken}),
+    await _raw.post<Object?>(
+      '/api/auth/logout',
+      data: {'refresh_token': result.refreshToken},
     );
-    await TokenStorage.save(
-      'not-a-valid-jwt',
-      refreshToken: result.refreshToken,
-    );
-
-    var loggedOut = false;
-    ApiService.onSessionExpired = () => loggedOut = true;
+    await storage.save('not-a-valid-jwt', refreshToken: result.refreshToken);
 
     await expectLater(
-      UsersApi.getMyProfile(),
+      container.read(usersApiProvider).getMyProfile(),
       throwsA(isA<SessionExpiredException>()),
     );
-    expect(loggedOut, isTrue);
-    expect(await TokenStorage.get(), isNull);
-    expect(await TokenStorage.getRefresh(), isNull);
+    expect(_loggedOut(container), isTrue);
+    expect(container.read(authProvider).value, AuthStatus.unauthenticated);
+    expect(await storage.get(), isNull);
+    expect(await storage.getRefresh(), isNull);
   });
 
   test(
     'logout revokes the token server-side',
     () async {
-      final result = await AuthApi.login(email: _email, password: _password);
-      await TokenStorage.saveSession(result);
+      final container = ProviderContainer.test();
+      final result = await _signIn(container);
 
-      await AuthApi.logout();
+      await container.read(authApiProvider).logout();
 
-      expect(await TokenStorage.get(), isNull);
-      expect(await TokenStorage.getRefresh(), isNull);
+      expect(await storage.get(), isNull);
+      expect(await storage.getRefresh(), isNull);
 
-      final replay = await http.post(
-        Uri.parse('$apiBaseUrl/api/auth/refresh'),
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({'refresh_token': result.refreshToken}),
+      final replay = await _raw.post<Object?>(
+        '/api/auth/refresh',
+        data: {'refresh_token': result.refreshToken},
       );
       expect(
         replay.statusCode,

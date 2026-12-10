@@ -1,5 +1,3 @@
-
-
 // ─── Badge levels ─────────────────────────────────────────────────────────────
 enum BadgeLevel {
   newcomer('Nuevo en la vuelta'),
@@ -91,4 +89,3 @@ DateTime? parseDateOrNull(Object? v) {
 }
 
 int parseInt(Object? v) => (v as num?)?.toInt() ?? 0;
-

@@ -1,24 +1,17 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/network_providers.dart';
+import '../providers/auth_provider.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../theme.dart';
-import 'package:candela_front/services/api/api_client.dart';
-import 'package:candela_front/services/api/auth_api.dart';
-import 'package:candela_front/services/api/users_api.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
-import 'package:candela_front/services/api/checkin_api.dart';
-import 'package:candela_front/services/api/misc_api.dart';
 import '../services/auth_service.dart';
-import '../app/home_shell.dart';
-import '../app/widgets.dart' show CandelaBackButton;
+import '../app/widgets.dart' show CandelaBackButton, CandelaButton;
 import 'widgets.dart';
 
 const _underageMessage = 'Debes ser mayor de 18 años para usar Candela.';
 
 /// Final step of the Google sign-up: the email is already verified by Google,
 /// so only the username and birth date (18+) remain.
-class GoogleCompleteScreen extends StatefulWidget {
+class GoogleCompleteScreen extends ConsumerStatefulWidget {
   final String idToken;
   final String email;
 
@@ -29,10 +22,11 @@ class GoogleCompleteScreen extends StatefulWidget {
   });
 
   @override
-  State<GoogleCompleteScreen> createState() => _GoogleCompleteScreenState();
+  ConsumerState<GoogleCompleteScreen> createState() =>
+      _GoogleCompleteScreenState();
 }
 
-class _GoogleCompleteScreenState extends State<GoogleCompleteScreen> {
+class _GoogleCompleteScreenState extends ConsumerState<GoogleCompleteScreen> {
   final _usernameCtrl = TextEditingController();
   final _usernameFocus = FocusNode();
 
@@ -87,18 +81,14 @@ class _GoogleCompleteScreenState extends State<GoogleCompleteScreen> {
       _error = null;
     });
     try {
-      final result = await AuthApi.registerWithGoogle(
-        idToken: widget.idToken,
-        username: _usernameCtrl.text.trim(),
-        birthDate: _formatBirthDate(birthDate),
-      );
-      await TokenStorage.saveSession(result);
-      if (!mounted) return;
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const HomeShell()),
-        (_) => false,
-      );
+      final result = await ref
+          .read(authApiProvider)
+          .registerWithGoogle(
+            idToken: widget.idToken,
+            username: _usernameCtrl.text.trim(),
+            birthDate: _formatBirthDate(birthDate),
+          );
+      await ref.read(authProvider.notifier).setAuthenticated(result);
     } on ApiException catch (e) {
       setState(() {
         _error = e.message;
@@ -113,10 +103,12 @@ class _GoogleCompleteScreenState extends State<GoogleCompleteScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AlwaysNight(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     final birthDate = _birthDate;
     return Scaffold(
-      backgroundColor: candelaNight,
       resizeToAvoidBottomInset: true,
       body: SafeArea(
         child: Padding(
@@ -129,24 +121,16 @@ class _GoogleCompleteScreenState extends State<GoogleCompleteScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const CandelaBackButton(dark: true),
+              const CandelaBackButton(),
               const SizedBox(height: 28),
               Text(
                 'Ya casi estás',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  color: textDarkPrimary,
-                ),
+                style: displayType(CandelaPalette.night.t1),
               ),
               const SizedBox(height: 6),
               Text(
                 'Tu cuenta de Google está lista. Completa tu perfil.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w400,
-                  color: textDarkSecondary,
-                ),
+                style: candelaType(size: 15, color: CandelaPalette.night.t2),
               ),
               const SizedBox(height: 24),
               Expanded(
@@ -154,7 +138,6 @@ class _GoogleCompleteScreenState extends State<GoogleCompleteScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Verified Google email — informative, not editable.
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(
@@ -162,32 +145,32 @@ class _GoogleCompleteScreenState extends State<GoogleCompleteScreen> {
                           vertical: 14,
                         ),
                         decoration: BoxDecoration(
-                          color: surfaceDark,
+                          color: CandelaPalette.night.s1,
                           borderRadius: BorderRadius.circular(radiusMedium),
                         ),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.mail_outline_rounded,
                               size: 18,
-                              color: textDarkSecondary,
+                              color: CandelaPalette.night.t2,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
                                 widget.email,
                                 overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: textDarkPrimary,
+                                style: candelaType(
+                                  size: 15,
+                                  weight: FontWeight.w500,
+                                  color: CandelaPalette.night.t1,
                                 ),
                               ),
                             ),
-                            const Icon(
+                            Icon(
                               Icons.check_circle_rounded,
                               size: 18,
-                              color: candelaSage,
+                              color: CandelaPalette.night.sage,
                             ),
                           ],
                         ),
@@ -211,10 +194,10 @@ class _GoogleCompleteScreenState extends State<GoogleCompleteScreen> {
                         ),
                         readOnly: true,
                         onTap: _pickBirthDate,
-                        suffixIcon: const Icon(
+                        suffixIcon: Icon(
                           Icons.calendar_today_outlined,
                           size: 18,
-                          color: textDarkSecondary,
+                          color: CandelaPalette.night.t2,
                         ),
                       ),
                       if (_error != null) ...[

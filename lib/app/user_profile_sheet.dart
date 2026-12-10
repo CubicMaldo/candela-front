@@ -1,15 +1,11 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/invalidation.dart';
+import '../providers/network_providers.dart';
+import '../providers/profile_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme.dart';
 import '../models.dart';
-import 'package:candela_front/services/api/api_client.dart';
-import 'package:candela_front/services/api/auth_api.dart';
-import 'package:candela_front/services/api/users_api.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
-import 'package:candela_front/services/api/checkin_api.dart';
-import 'package:candela_front/services/api/misc_api.dart';
 import '../services/auth_service.dart' show ApiException;
 import 'widgets.dart';
 import 'report_dialog.dart';
@@ -20,71 +16,106 @@ import 'report_dialog.dart';
 void showUserProfileSheet(BuildContext context, String username) {
   showModalBottomSheet(
     context: context,
-    showDragHandle: true,
     isScrollControlled: true,
-    backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(radiusCard)),
+    builder: (_) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          spacingScreen,
+          10,
+          spacingScreen,
+          24,
+        ),
+        child: _UserProfileBody(username: username),
+      ),
     ),
-    builder: (_) => _UserProfileSheet(username: username),
   );
 }
 
-class _UserProfileSheet extends StatefulWidget {
+/// Another user's profile at `/u/:username`, with the same content as
+/// [showUserProfileSheet].
+class UserProfileScreen extends StatelessWidget {
   final String username;
-  const _UserProfileSheet({required this.username});
+  const UserProfileScreen({required this.username, super.key});
 
   @override
-  State<_UserProfileSheet> createState() => _UserProfileSheetState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+            spacingScreen,
+            8,
+            spacingScreen,
+            24,
+          ),
+          children: [
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: CandelaBackButton(),
+            ),
+            const SizedBox(height: 16),
+            _UserProfileBody(username: username),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _UserProfileSheetState extends State<_UserProfileSheet> {
-  late Future<PublicProfile> _profileFuture;
-  bool _blocked = false;
+class _UserProfileBody extends ConsumerStatefulWidget {
+  final String username;
+  const _UserProfileBody({required this.username});
 
   @override
-  void initState() {
-    super.initState();
-    _profileFuture = UsersApi.getPublicProfile(widget.username);
-  }
+  ConsumerState<_UserProfileBody> createState() => _UserProfileBodyState();
+}
+
+class _UserProfileBodyState extends ConsumerState<_UserProfileBody> {
+  bool _blocked = false;
 
   Future<void> _toggleBlock(PublicProfile profile) async {
     final willBlock = !_blocked;
     final confirmed = await showAdaptiveDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog.adaptive(
-        title: Text(willBlock ? 'Bloquear usuario' : 'Desbloquear usuario'),
-        content: Text(
-          willBlock
-              ? '¿Seguro que quieres bloquear a @${profile.username}? Ya no podrán ver tu actividad ni interactuar.'
-              : '¿Quieres desbloquear a @${profile.username}?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
+      builder: (ctx) {
+        final palette = ctx.palette;
+        return AlertDialog.adaptive(
+          title: Text(willBlock ? 'Bloquear usuario' : 'Desbloquear usuario'),
+          content: Text(
+            willBlock
+                ? '¿Seguro que quieres bloquear a @${profile.username}? Ya no podrán ver tu actividad ni interactuar.'
+                : '¿Quieres desbloquear a @${profile.username}?',
           ),
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: willBlock ? candelaDanger : candelaAmber,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
             ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(willBlock ? 'Bloquear' : 'Desbloquear'),
-          ),
-        ],
-      ),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: willBlock ? palette.red : palette.primary,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(willBlock ? 'Bloquear' : 'Desbloquear'),
+            ),
+          ],
+        );
+      },
     );
 
     if (confirmed != true || !mounted) return;
+    final container = ProviderScope.containerOf(context, listen: false);
     HapticFeedback.lightImpact();
     try {
       if (willBlock) {
-        await UsersApi.blockUser(profile.userId);
+        await container.read(usersApiProvider).blockUser(profile.userId);
+        invalidateAfterSocialMutation(container.invalidate);
         if (!mounted) return;
         setState(() => _blocked = true);
         showToast(context, '@${profile.username} ha sido bloqueado.');
       } else {
-        await UsersApi.unblockUser(profile.userId);
+        await container.read(usersApiProvider).unblockUser(profile.userId);
+        invalidateAfterSocialMutation(container.invalidate);
         if (!mounted) return;
         setState(() => _blocked = false);
         showToast(context, '@${profile.username} ha sido desbloqueado.');
@@ -105,149 +136,128 @@ class _UserProfileSheetState extends State<_UserProfileSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    return switch (ref.watch(publicProfileProvider(widget.username))) {
+      AsyncValue(:final value?) => _profile(value),
+      AsyncValue(hasError: true) => _notFound(),
+      _ => const SizedBox(height: 220, child: CandelaLoader.centered()),
+    };
+  }
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          spacingScreen,
-          10,
-          spacingScreen,
-          24,
+  Widget _notFound() {
+    final palette = context.palette;
+    return SizedBox(
+      height: 200,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.person_off_outlined, size: 36, color: palette.t3),
+            const SizedBox(height: 12),
+            Text(
+              'Usuario no encontrado',
+              style: candelaType(
+                size: 17,
+                weight: FontWeight.w500,
+                color: palette.t1,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'El perfil no está disponible.',
+              style: candelaType(size: 13, color: palette.t2),
+            ),
+          ],
         ),
-        child: FutureBuilder<PublicProfile>(
-          future: _profileFuture,
-          builder: (context, snap) {
-            if (snap.connectionState == ConnectionState.waiting) {
-              return const SizedBox(
-                height: 220,
-                child: CandelaLoader.centered(),
-              );
-            }
-            if (snap.hasError) {
-              // 404 or error handling per FRONTEND_GUIDE.md §7.2 / §7.4:
-              // Never reveal whether a 404 is due to private profile or a block.
-              return SizedBox(
-                height: 200,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+      ),
+    );
+  }
+
+  Widget _profile(PublicProfile p) {
+    final palette = context.palette;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const SizedBox(width: 40),
+            UserAvatar(username: p.username, size: 72),
+            PopupMenuButton<String>(
+              icon: Icon(Icons.more_vert_rounded, color: palette.t2),
+              onSelected: (action) {
+                if (action == 'report') _openReport(p);
+                if (action == 'block') _toggleBlock(p);
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: 'report',
+                  child: Row(
                     children: [
-                      const Icon(
-                        Icons.person_off_outlined,
-                        size: 36,
-                        color: textDarkSecondary,
+                      Icon(Icons.flag_outlined, size: 18),
+                      SizedBox(width: 10),
+                      Text('Denunciar usuario'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'block',
+                  child: Row(
+                    children: [
+                      Icon(
+                        _blocked
+                            ? Icons.lock_open_rounded
+                            : Icons.block_rounded,
+                        size: 18,
+                        color: _blocked ? palette.t1 : palette.red,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(width: 10),
                       Text(
-                        'Usuario no encontrado',
-                        style: textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'El perfil no está disponible.',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: secondaryOn(context),
+                        _blocked ? 'Desbloquear usuario' : 'Bloquear usuario',
+                        style: TextStyle(
+                          color: _blocked ? palette.t1 : palette.red,
                         ),
                       ),
                     ],
                   ),
                 ),
-              );
-            }
-
-            final p = snap.data!;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const SizedBox(width: 40),
-                    UserAvatar(username: p.username, size: 72),
-                    PopupMenuButton<String>(
-                      icon: Icon(
-                        Icons.more_vert_rounded,
-                        color: secondaryOn(context),
-                      ),
-                      onSelected: (action) {
-                        if (action == 'report') _openReport(p);
-                        if (action == 'block') _toggleBlock(p);
-                      },
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: 'report',
-                          child: Row(
-                            children: const [
-                              Icon(Icons.flag_outlined, size: 18),
-                              SizedBox(width: 10),
-                              Text('Denunciar usuario'),
-                            ],
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: 'block',
-                          child: Row(
-                            children: [
-                              Icon(
-                                _blocked
-                                    ? Icons.lock_open_rounded
-                                    : Icons.block_rounded,
-                                size: 18,
-                                color: _blocked ? null : candelaDanger,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                _blocked
-                                    ? 'Desbloquear usuario'
-                                    : 'Bloquear usuario',
-                                style: TextStyle(
-                                  color: _blocked ? null : candelaDanger,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text('@${p.username}', style: textTheme.titleMedium),
-                const SizedBox(height: 6),
-                BadgeChip(p.badgeLevel),
-                const SizedBox(height: 20),
-
-                // Stats: Check-ins, Streak, Points (if opted in)
-                Row(
-                  children: [
-                    Expanded(
-                      child: _ProfileStat(
-                        value: '${p.checkInCount}',
-                        label: 'Check-ins',
-                      ),
-                    ),
-                    Expanded(
-                      child: _ProfileStat(
-                        value: '${p.streakWeeksCurrent}',
-                        label: 'Sem. racha',
-                      ),
-                    ),
-                    if (p.pointsTotal != null)
-                      Expanded(
-                        child: _ProfileStat(
-                          value: '${p.pointsTotal}',
-                          label: 'Puntos',
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 20),
               ],
-            );
-          },
+            ),
+          ],
         ),
-      ),
+        const SizedBox(height: 12),
+        Text(
+          '@${p.username}',
+          style: candelaType(
+            size: 22,
+            weight: FontWeight.w500,
+            color: palette.t1,
+          ),
+        ),
+        const SizedBox(height: 6),
+        BadgeChip(p.badgeLevel),
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            Expanded(
+              child: _ProfileStat(
+                value: '${p.checkInCount}',
+                label: 'Check-ins',
+              ),
+            ),
+            Expanded(
+              child: _ProfileStat(
+                value: '${p.streakWeeksCurrent}',
+                label: 'Sem. racha',
+              ),
+            ),
+            if (p.pointsTotal != null)
+              Expanded(
+                child: _ProfileStat(value: '${p.pointsTotal}', label: 'Puntos'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 20),
+      ],
     );
   }
 }
@@ -259,17 +269,21 @@ class _ProfileStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final p = context.palette;
     return Column(
       children: [
-        Text(value, style: textTheme.titleSmall),
-        const SizedBox(height: 2),
         Text(
-          label,
-          style: textTheme.bodySmall?.copyWith(color: secondaryOn(context)),
+          value,
+          style: candelaType(
+            size: 22,
+            weight: FontWeight.w500,
+            color: p.t1,
+            tabular: true,
+          ),
         ),
+        const SizedBox(height: 2),
+        Text(label, style: candelaType(size: 13, color: p.t2)),
       ],
     );
   }
 }
-

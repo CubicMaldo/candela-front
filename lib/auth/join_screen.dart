@@ -1,29 +1,22 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/network_providers.dart';
+import '../providers/auth_provider.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../theme.dart';
-import 'package:candela_front/services/api/api_client.dart';
-import 'package:candela_front/services/api/auth_api.dart';
-import 'package:candela_front/services/api/users_api.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
-import 'package:candela_front/services/api/checkin_api.dart';
-import 'package:candela_front/services/api/misc_api.dart';
 import '../services/auth_service.dart';
-import '../app/home_shell.dart';
-import '../app/widgets.dart' show CandelaBackButton;
+import '../app/widgets.dart' show CandelaBackButton, CandelaButton;
 import 'widgets.dart';
 
 const _underageMessage = 'Debes ser mayor de 18 años para usar Candela.';
 
-class JoinScreen extends StatefulWidget {
+class JoinScreen extends ConsumerStatefulWidget {
   const JoinScreen({super.key});
 
   @override
-  State<JoinScreen> createState() => _JoinScreenState();
+  ConsumerState<JoinScreen> createState() => _JoinScreenState();
 }
 
-class _JoinScreenState extends State<JoinScreen> {
+class _JoinScreenState extends ConsumerState<JoinScreen> {
   final _usernameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
@@ -91,19 +84,15 @@ class _JoinScreenState extends State<JoinScreen> {
       _error = null;
     });
     try {
-      final result = await AuthApi.register(
-        email: _emailCtrl.text.trim(),
-        username: _usernameCtrl.text.trim(),
-        password: _passwordCtrl.text,
-        birthDate: _formatBirthDate(birthDate),
-      );
-      await TokenStorage.saveSession(result);
-      if (!mounted) return;
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const HomeShell()),
-        (_) => false,
-      );
+      final result = await ref
+          .read(authApiProvider)
+          .register(
+            email: _emailCtrl.text.trim(),
+            username: _usernameCtrl.text.trim(),
+            password: _passwordCtrl.text,
+            birthDate: _formatBirthDate(birthDate),
+          );
+      await ref.read(authProvider.notifier).setAuthenticated(result);
     } on ApiException catch (e) {
       setState(() {
         _error = e.message;
@@ -118,10 +107,12 @@ class _JoinScreenState extends State<JoinScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AlwaysNight(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     final birthDate = _birthDate;
     return Scaffold(
-      backgroundColor: candelaNight,
       resizeToAvoidBottomInset: true,
       body: SafeArea(
         child: Padding(
@@ -134,24 +125,16 @@ class _JoinScreenState extends State<JoinScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const CandelaBackButton(dark: true),
+              const CandelaBackButton(),
               const SizedBox(height: 28),
               Text(
                 'Crea tu cuenta',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  color: textDarkPrimary,
-                ),
+                style: displayType(CandelaPalette.night.t1),
               ),
               const SizedBox(height: 6),
               Text(
                 'Toma menos de un minuto.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w400,
-                  color: textDarkSecondary,
-                ),
+                style: candelaType(size: 15, color: CandelaPalette.night.t2),
               ),
               const SizedBox(height: 24),
               Expanded(
@@ -189,7 +172,7 @@ class _JoinScreenState extends State<JoinScreen> {
                                 ? Icons.visibility_off_outlined
                                 : Icons.visibility_outlined,
                             size: 20,
-                            color: textDarkSecondary,
+                            color: CandelaPalette.night.t2,
                           ),
                         ),
                       ),
@@ -204,10 +187,10 @@ class _JoinScreenState extends State<JoinScreen> {
                         ),
                         readOnly: true,
                         onTap: _pickBirthDate,
-                        suffixIcon: const Icon(
+                        suffixIcon: Icon(
                           Icons.calendar_today_outlined,
                           size: 18,
-                          color: textDarkSecondary,
+                          color: CandelaPalette.night.t2,
                         ),
                       ),
                       if (_error != null) ...[
@@ -219,10 +202,17 @@ class _JoinScreenState extends State<JoinScreen> {
                 ),
               ),
               const SizedBox(height: spacingCardGap),
-              CandelaButton(
-                label: 'Crear mi cuenta',
-                loading: _loading,
-                onTap: _canSubmit ? _submit : null,
+              ListenableBuilder(
+                listenable: Listenable.merge([
+                  _usernameCtrl,
+                  _emailCtrl,
+                  _passwordCtrl,
+                ]),
+                builder: (ctx, _) => CandelaButton(
+                  label: 'Crear mi cuenta',
+                  loading: _loading,
+                  onTap: _canSubmit ? _submit : null,
+                ),
               ),
             ],
           ),

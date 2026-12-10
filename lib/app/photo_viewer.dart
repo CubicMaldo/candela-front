@@ -1,13 +1,14 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../auth/widgets.dart' show AlwaysNight;
 import '../theme.dart';
 import '../models.dart';
 import 'report_dialog.dart';
 import 'user_profile_sheet.dart';
 
-/// Opens a check-in photo full screen over Candela Night, with pinch-to-zoom
-/// and the same minimal metadata the feed card shows.
+/// Opens a check-in photo full screen over the night background, with
+/// pinch-to-zoom and minimal metadata.
 void showPhotoViewer(BuildContext context, CheckInEvent event) {
   if (event.photoUrl == null) return;
   HapticFeedback.selectionClick();
@@ -25,10 +26,13 @@ class _PhotoViewerScreen extends StatelessWidget {
   const _PhotoViewerScreen({required this.event});
 
   @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+  Widget build(BuildContext context) =>
+      AlwaysNight(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
+    const n = CandelaPalette.night;
     return Scaffold(
-      backgroundColor: candelaNight,
+      backgroundColor: n.bg,
       body: Stack(
         children: [
           Positioned.fill(
@@ -39,13 +43,13 @@ class _PhotoViewerScreen extends StatelessWidget {
                 child: Center(
                   child: Hero(
                     tag: 'checkin-photo-${event.checkinId}',
-                    child: CachedNetworkImage(imageUrl: 
-                      event.photoUrl!,
+                    child: CachedNetworkImage(
+                      imageUrl: event.photoUrl!,
                       fit: BoxFit.contain,
-                      errorWidget: (_, _, _) => const Icon(
-                        Icons.local_fire_department_rounded,
+                      errorWidget: (_, _, _) => Icon(
+                        Icons.hide_image_outlined,
                         size: 48,
-                        color: textDarkSecondary,
+                        color: n.t3,
                       ),
                     ),
                   ),
@@ -71,12 +75,12 @@ class _PhotoViewerScreen extends StatelessWidget {
                             targetType: 'PHOTO',
                             targetId: event.checkinId,
                           ),
-                          child: const SizedBox(
+                          child: SizedBox(
                             width: 40,
                             height: 40,
                             child: Icon(
                               Icons.flag_outlined,
-                              color: Colors.white,
+                              color: n.t1,
                               size: 20,
                             ),
                           ),
@@ -88,12 +92,12 @@ class _PhotoViewerScreen extends StatelessWidget {
                         child: InkWell(
                           customBorder: const CircleBorder(),
                           onTap: () => Navigator.pop(context),
-                          child: const SizedBox(
+                          child: SizedBox(
                             width: 40,
                             height: 40,
                             child: Icon(
                               Icons.close_rounded,
-                              color: Colors.white,
+                              color: n.t1,
                               size: 22,
                             ),
                           ),
@@ -115,17 +119,20 @@ class _PhotoViewerScreen extends StatelessWidget {
                           ),
                           child: Text(
                             '@${event.user.username}',
-                            style: textTheme.labelMedium?.copyWith(
-                              color: Colors.white,
-                              decoration: TextDecoration.underline,
+                            style: candelaType(
+                              size: 15,
+                              weight: FontWeight.w500,
+                              color: n.t1,
                             ),
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           '${event.place.name} · ${timeAgo(event.checkedInAt)}',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: candelaAmber,
+                          style: candelaType(
+                            size: 13,
+                            color: n.t2,
+                            tabular: true,
                           ),
                         ),
                       ],
@@ -140,5 +147,3 @@ class _PhotoViewerScreen extends StatelessWidget {
     );
   }
 }
-
-

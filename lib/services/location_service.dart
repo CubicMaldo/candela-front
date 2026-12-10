@@ -41,40 +41,39 @@ class LocationService {
   static Future<void> showLocationDisabledDialog(BuildContext context) {
     return showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: candelaNight,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radiusCard),
-        ),
-        title: Text(
-          'Activa tu ubicación',
-          style: Theme.of(
-            context,
-          ).textTheme.titleSmall?.copyWith(color: Colors.white),
-        ),
-        content: Text(
-          'Necesitamos tu ubicación para verificar tus check-ins y mostrarte '
-          'eventos cerca de ti.',
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: textDarkSecondary),
-        ),
-        actions: [
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: textDarkSecondary),
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Ahora no'),
+      builder: (context) {
+        final p = context.palette;
+        return AlertDialog(
+          backgroundColor: p.s1,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(radiusSheet),
           ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: candelaAmber),
-            onPressed: () {
-              Navigator.of(context).pop();
-              Geolocator.openLocationSettings();
-            },
-            child: const Text('Abrir ajustes'),
+          title: Text(
+            'Activa tu ubicación',
+            style: candelaType(size: 17, weight: FontWeight.w500, color: p.t1),
           ),
-        ],
-      ),
+          content: Text(
+            'Necesitamos tu ubicación para verificar tus check-ins y mostrarte '
+            'eventos cerca de ti.',
+            style: candelaType(size: 15, color: p.t2),
+          ),
+          actions: [
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: p.t2),
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Ahora no'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: p.primary),
+              onPressed: () {
+                Navigator.of(context).pop();
+                Geolocator.openLocationSettings();
+              },
+              child: const Text('Abrir ajustes'),
+            ),
+          ],
+        );
+      },
     );
   }
 }

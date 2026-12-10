@@ -1,6 +1,5 @@
 part of 'checkin_screen.dart';
 
-// ─── Preparing placeholder ────────────────────────────────────────────────────
 /// Neutral full-screen loader shown while a picked place's location resolves.
 /// Its black background matches the camera step so the transition into the
 /// camera is seamless and the place list never flashes on the preselected flow.
@@ -16,22 +15,19 @@ class _PreparingStep extends StatelessWidget {
   }
 }
 
-// ─── Step 1 — Place selection ─────────────────────────────────────────────────
-class _PlaceSelectStep extends StatefulWidget {
+class _PlaceSelectStep extends ConsumerStatefulWidget {
   final ValueChanged<Place> onSelected;
   const _PlaceSelectStep({required this.onSelected});
 
   @override
-  State<_PlaceSelectStep> createState() => _PlaceSelectStepState();
+  ConsumerState<_PlaceSelectStep> createState() => _PlaceSelectStepState();
 }
 
-class _PlaceSelectStepState extends State<_PlaceSelectStep> {
+class _PlaceSelectStepState extends ConsumerState<_PlaceSelectStep> {
   late Future<List<Place>> _places;
   final _searchCtrl = TextEditingController();
   String _query = '';
 
-  // Where the user is right now, to show how far each place is before they
-  // commit to it (the geofence check at publish needs them within ~200 m).
   Position? _position;
 
   @override
@@ -43,31 +39,24 @@ class _PlaceSelectStepState extends State<_PlaceSelectStep> {
   Future<List<Place>> _loadPlaces() async {
     final position = await LocationService.getCurrentPosition();
     if (mounted && position != null) setState(() => _position = position);
-    return PlacesApi.getNearbyPlaces(
-      lat: position?.latitude ?? fallbackLat,
-      lon: position?.longitude ?? fallbackLon,
-    );
+    return ref
+        .read(placesApiProvider)
+        .getNearbyPlaces(
+          lat: position?.latitude ?? fallbackLat,
+          lon: position?.longitude ?? fallbackLon,
+        );
   }
 
-  String _subtitleFor(Place p) {
-    final parts = [
-      categoryLabel(p.category),
-      if (_position != null)
-        distanceLabel(
+  String? _distanceTo(Place p) => _position == null
+      ? null
+      : distanceLabel(
           Geolocator.distanceBetween(
             _position!.latitude,
             _position!.longitude,
             p.lat,
             p.lon,
           ),
-        ),
-      if (p.isActive && p.activeCheckinsCount > 0)
-        p.activeCheckinsCount == 1
-            ? '1 en candela ahora'
-            : '${p.activeCheckinsCount} en candela ahora',
-    ];
-    return parts.join(' · ');
-  }
+        );
 
   @override
   void dispose() {
@@ -77,229 +66,150 @@ class _PlaceSelectStepState extends State<_PlaceSelectStep> {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final c = context.palette;
     return Scaffold(
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
+        child: AsyncView<List<Place>>(
+          future: _places,
+          errorTitle: 'No pudimos encontrar lugares',
+          builder: (places) {
+            var list = places.toList()
+              ..sort(
+                (a, b) =>
+                    b.activeCheckinsCount.compareTo(a.activeCheckinsCount),
+              );
+            if (_query.isNotEmpty) {
+              list = list
+                  .where(
+                    (p) =>
+                        p.name.toLowerCase().contains(_query) ||
+                        categoryLabel(
+                          p.category,
+                        ).toLowerCase().contains(_query),
+                  )
+                  .toList();
+            }
+            return ListView(
               padding: const EdgeInsets.fromLTRB(
                 spacingScreen,
                 8,
                 spacingScreen,
-                0,
+                24,
               ),
-              child: Row(
-                children: [
-                  GestureDetector(
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: CircleIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: 'Cerrar',
                     onTap: () => Navigator.maybePop(context),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: borderInactive.withValues(alpha: 0.18),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text('¿Dónde estás?', style: displayType(c.t1)),
+                const SizedBox(height: 8),
+                Text(
+                  'Solo puedes marcar el lugar donde estás ahora',
+                  style: candelaType(size: 15, color: c.t2),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  height: 44,
+                  child: TextField(
+                    controller: _searchCtrl,
+                    onChanged: (v) =>
+                        setState(() => _query = v.trim().toLowerCase()),
+                    textInputAction: TextInputAction.search,
+                    style: candelaType(size: 15, color: c.t1),
+                    decoration: InputDecoration(
+                      hintText: 'Buscar un lugar',
+                      hintStyle: candelaType(size: 15, color: c.t3),
+                      prefixIcon: Icon(
+                        Icons.search_rounded,
+                        size: 18,
+                        color: c.t3,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
+                      enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(radiusMedium),
-                      ),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 22,
-                        color: secondaryOn(context),
+                        borderSide: BorderSide(color: c.line),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 14),
-                  Text('¿Dónde estás?', style: textTheme.titleSmall),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                spacingScreen,
-                14,
-                spacingScreen,
-                0,
-              ),
-              child: TextField(
-                controller: _searchCtrl,
-                onChanged: (v) =>
-                    setState(() => _query = v.trim().toLowerCase()),
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: 'Buscar un lugar',
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  filled: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(radiusMedium),
-                    borderSide: BorderSide.none,
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: spacingScreen),
-              child: GestureDetector(
-                onTap: () => showProposePlanSheet(context),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: candelaAmber.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(radiusMedium),
-                    border: Border.all(
-                      color: candelaAmber.withValues(alpha: 0.35),
+                const SizedBox(height: 8),
+                if (list.isEmpty)
+                  const EmptyState(
+                    icon: Icons.location_off_outlined,
+                    title: 'No encontramos lugares',
+                    message: 'Prueba con otro nombre o categoría',
+                  )
+                else
+                  for (var i = 0; i < list.length; i++) ...[
+                    if (i > 0) const Hairline(inset: 28),
+                    PlaceRow(
+                      place: list[i],
+                      distance: _distanceTo(list[i]),
+                      onTap: () => widget.onSelected(list[i]),
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: const BoxDecoration(
-                          color: candelaAmber,
-                          shape: BoxShape.circle,
+                  ],
+                const Hairline(),
+                InkWell(
+                  onTap: () => showProposePlanSheet(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: c.s2,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(Icons.add_rounded, size: 18, color: c.t1),
                         ),
-                        child: const Icon(
-                          Icons.add_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '¿No estás ahí todavía?',
-                              style: textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Propón un plan para verte con un amigo',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: secondaryOn(context),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 20,
-                        color: secondaryOn(context),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Expanded(
-              child: AsyncView<List<Place>>(
-                future: _places,
-                errorTitle: 'No pudimos encontrar lugares',
-                builder: (places) {
-                  var list = places.toList()
-                    ..sort(
-                      (a, b) => b.activeCheckinsCount.compareTo(
-                        a.activeCheckinsCount,
-                      ),
-                    );
-                  if (_query.isNotEmpty) {
-                    list = list
-                        .where(
-                          (p) =>
-                              p.name.toLowerCase().contains(_query) ||
-                              categoryLabel(
-                                p.category,
-                              ).toLowerCase().contains(_query),
-                        )
-                        .toList();
-                  }
-                  if (list.isEmpty) {
-                    return const EmptyState(
-                      icon: Icons.location_off_outlined,
-                      title: 'No encontramos lugares',
-                      message: 'Prueba con otro nombre o categoría.',
-                    );
-                  }
-                  return ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(
-                      spacingScreen,
-                      8,
-                      spacingScreen,
-                      16,
-                    ),
-                    itemCount: list.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (_, i) {
-                      final p = list[i];
-                      return GestureDetector(
-                        onTap: () => widget.onSelected(p),
-                        child: AppCard(
-                          child: Row(
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: p.isActive
-                                      ? candelaAmber
-                                      : borderInactive,
+                              Text(
+                                '¿Aún no llegas?',
+                                style: candelaType(
+                                  size: 15,
+                                  weight: FontWeight.w500,
+                                  color: c.t1,
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      p.name,
-                                      style: textTheme.bodyMedium?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      _subtitleFor(p),
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: p.isActive
-                                            ? candelaAmber
-                                            : secondaryOn(context),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Icon(
-                                Icons.chevron_right_rounded,
-                                size: 20,
-                                color: secondaryOn(context),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Propón un plan para verte allá',
+                                style: candelaType(size: 13, color: c.t2),
                               ),
                             ],
                           ),
                         ),
-                      );
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: c.t3,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 }
 
-// ─── Step 2 — Camera capture ──────────────────────────────────────────────────
 class _CameraCaptureStep extends StatefulWidget {
   final Place place;
   final Position position;
@@ -348,7 +258,7 @@ class _CameraCaptureStepState extends State<_CameraCaptureStep> {
       final cameras = await availableCameras();
       if (cameras.isEmpty) {
         setState(
-          () => _error = 'No encontramos una cámara en este dispositivo.',
+          () => _error = 'No encontramos una cámara en este dispositivo',
         );
         return;
       }
@@ -366,7 +276,7 @@ class _CameraCaptureStepState extends State<_CameraCaptureStep> {
       await _init;
       if (mounted) setState(() {});
     } catch (_) {
-      if (mounted) setState(() => _error = 'No pudimos abrir la cámara.');
+      if (mounted) setState(() => _error = 'No pudimos abrir la cámara');
     }
   }
 
@@ -382,7 +292,7 @@ class _CameraCaptureStepState extends State<_CameraCaptureStep> {
       if (mounted) widget.onCaptured(file);
     } catch (_) {
       if (mounted) {
-        showToast(context, 'No se pudo tomar la foto. Intenta de nuevo.');
+        showToast(context, 'No se pudo tomar la foto. Intenta de nuevo');
       }
     } finally {
       if (mounted) setState(() => _capturing = false);
@@ -398,6 +308,7 @@ class _CameraCaptureStepState extends State<_CameraCaptureStep> {
 
   @override
   Widget build(BuildContext context) {
+    const n = CandelaPalette.night;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
@@ -410,7 +321,7 @@ class _CameraCaptureStepState extends State<_CameraCaptureStep> {
                 child: Text(
                   _error!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white, fontSize: 15),
+                  style: candelaType(size: 15, color: Colors.white),
                 ),
               ),
             )
@@ -421,135 +332,117 @@ class _CameraCaptureStepState extends State<_CameraCaptureStep> {
                 if (snap.connectionState != ConnectionState.done ||
                     _controller == null ||
                     !_controller!.value.isInitialized) {
-                  return const CandelaLoader.centered();
+                  return const CandelaLoader(color: Colors.white);
                 }
                 return CameraPreview(_controller!);
               },
             )
           else
-            const CandelaLoader.centered(),
-
-          // Place name, accuracy pill and shutter hint
+            const CandelaLoader(color: Colors.white),
           Positioned(
             top: 0,
             left: 0,
             right: 0,
             child: SafeArea(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.4),
-                          borderRadius: BorderRadius.circular(radiusPill),
-                        ),
-                        child: Text(
-                          widget.place.name,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        alignment: WrapAlignment.center,
-                        children: [
-                          _AccuracyPill(accuracy: widget.position.accuracy),
-                          _TimerPill(secondsRemaining: _secondsRemaining),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.4),
-                          borderRadius: BorderRadius.circular(radiusPill),
-                        ),
-                        child: Text(
-                          'Tómate una foto aquí',
-                          style: Theme.of(
-                            context,
-                          ).textTheme.bodySmall?.copyWith(color: Colors.white),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          // Cancel
-          Positioned(
-            top: 0,
-            left: 0,
-            child: SafeArea(
               child: Padding(
-                padding: const EdgeInsets.all(spacingScreen),
-                child: GestureDetector(
-                  onTap: widget.onCancel,
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.4),
-                      shape: BoxShape.circle,
+                padding: const EdgeInsets.fromLTRB(
+                  spacingScreen,
+                  8,
+                  spacingScreen,
+                  0,
+                ),
+                child: Row(
+                  children: [
+                    Semantics(
+                      button: true,
+                      label: 'Cancelar check-in',
+                      child: GestureDetector(
+                        onTap: widget.onCancel,
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: const BoxDecoration(
+                            color: _glass,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.close_rounded,
-                      color: Colors.white,
-                      size: 22,
-                    ),
-                  ),
+                    const Spacer(),
+                    TimerPill(secondsRemaining: _secondsRemaining),
+                  ],
                 ),
               ),
             ),
           ),
-
-          // Shutter — camera only, no gallery access by design
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
             child: SafeArea(
               child: Padding(
-                padding: const EdgeInsets.only(bottom: 28),
-                child: Center(
-                  child: GestureDetector(
-                    onTap: _error == null ? _shutter : null,
-                    child: Container(
-                      width: 72,
-                      height: 72,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: candelaAmber,
-                        border: Border.all(color: Colors.white, width: 4),
+                padding: const EdgeInsets.only(bottom: 24),
+                child: Column(
+                  children: [
+                    _Glass(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
                       ),
-                      alignment: Alignment.center,
-                      child: _capturing
-                          ? const SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2.5,
-                              ),
-                            )
-                          : null,
+                      child: Column(
+                        children: [
+                          Text(
+                            widget.place.name,
+                            style: candelaType(
+                              size: 15,
+                              weight: FontWeight.w500,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          _AccuracyLine(accuracy: widget.position.accuracy),
+                        ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 24),
+                    Semantics(
+                      button: true,
+                      label: 'Tomar foto',
+                      child: GestureDetector(
+                        onTap: _error == null ? _shutter : null,
+                        child: Container(
+                          width: 76,
+                          height: 76,
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 3),
+                          ),
+                          child: Container(
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: brasa,
+                            ),
+                            child: _capturing
+                                ? SizedBox.square(
+                                    dimension: 22,
+                                    child: CircularProgressIndicator(
+                                      color: n.bg,
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -560,83 +453,85 @@ class _CameraCaptureStepState extends State<_CameraCaptureStep> {
   }
 }
 
-// ─── Location accuracy indicator ──────────────────────────────────────────────
-class _AccuracyPill extends StatelessWidget {
-  final double accuracy;
-  const _AccuracyPill({required this.accuracy});
+const _glass = Color(0x9E121110);
+
+/// Translucent dark pill for controls over the camera and the photo.
+class _Glass extends StatelessWidget {
+  final Widget child;
+  final EdgeInsets padding;
+  const _Glass({
+    required this.child,
+    this.padding = const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+  });
 
   @override
   Widget build(BuildContext context) {
-    final String label;
-    final Color color;
-    final IconData icon;
-    if (accuracy <= 20) {
-      label = 'Ubicación precisa';
-      color = candelaSage;
-      icon = Icons.check_circle_rounded;
-    } else if (accuracy <= 50) {
-      label = 'Ubicación aproximada';
-      color = candelaAmber;
-      icon = Icons.my_location_rounded;
-    } else {
-      label = 'Señal débil — acércate más';
-      color = candelaWarning;
-      icon = Icons.location_searching_rounded;
-    }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(radiusPill),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radiusMedium),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: Container(padding: padding, color: _glass, child: child),
       ),
     );
   }
 }
 
-// ─── Check-in 90-second countdown indicator ──────────────────────────────────
+class _AccuracyLine extends StatelessWidget {
+  final double accuracy;
+  const _AccuracyLine({required this.accuracy});
+
+  @override
+  Widget build(BuildContext context) {
+    const n = CandelaPalette.night;
+    final (label, color) = accuracy <= 20
+        ? ('Estás aquí', n.sage)
+        : accuracy <= 50
+        ? ('Ubicación aproximada', n.t1)
+        : ('Señal débil, acércate más', n.red);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(label, style: candelaType(size: 13, color: color)),
+      ],
+    );
+  }
+}
+
+/// The 90-second check-in window as a mecha burning down.
 class TimerPill extends StatelessWidget {
   final int secondsRemaining;
   const TimerPill({super.key, required this.secondsRemaining});
 
+  static const window = 90;
+
   @override
   Widget build(BuildContext context) {
-    final isUrgent = secondsRemaining <= 15;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: isUrgent
-            ? candelaDanger.withValues(alpha: 0.85)
-            : Colors.black.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(radiusPill),
-      ),
+    final urgent = secondsRemaining <= 15;
+    return _Glass(
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.timer_outlined,
-            size: 15,
-            color: isUrgent ? Colors.white : candelaAmber,
+          Mecha(
+            left: secondsRemaining / window,
+            size: 16,
+            strokeWidth: 2,
+            color: urgent ? CandelaPalette.night.red : Colors.white,
+            track: false,
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           Text(
-            '${secondsRemaining}s restantes',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            '$secondsRemaining s',
+            style: candelaType(
+              size: 13,
+              weight: FontWeight.w500,
               color: Colors.white,
-              fontWeight: FontWeight.w700,
+              tabular: true,
             ),
           ),
         ],
@@ -645,10 +540,7 @@ class TimerPill extends StatelessWidget {
   }
 }
 
-typedef _TimerPill = TimerPill;
-
-// ─── Step 3 — Confirm & publish ───────────────────────────────────────────────
-class _ConfirmStep extends StatefulWidget {
+class _ConfirmStep extends ConsumerStatefulWidget {
   final Place place;
   final Position position;
   final CheckInInitiation initiation;
@@ -665,38 +557,54 @@ class _ConfirmStep extends StatefulWidget {
   });
 
   @override
-  State<_ConfirmStep> createState() => _ConfirmStepState();
+  ConsumerState<_ConfirmStep> createState() => _ConfirmStepState();
 }
 
-class _ConfirmStepState extends State<_ConfirmStep> {
+class _ConfirmStepState extends ConsumerState<_ConfirmStep> {
   bool _permanent = false;
   bool _publishing = false;
 
   Future<void> _publish() async {
     if (_publishing) return;
+    final invalidate = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).invalidate;
     setState(() => _publishing = true);
     try {
-      final uploadUrl =
-          ApiClient.sanitizeUploadUrl(widget.initiation.uploadUrl);
-      final bytes = await widget.photo.readAsBytes();
-      final uploadRes = await http.put(
-        Uri.parse(uploadUrl),
-        headers: const {'Content-Type': 'image/jpeg'},
-        body: bytes,
+      final uploadUrl = ApiClient.sanitizeUploadUrl(
+        widget.initiation.uploadUrl,
       );
-      if (uploadRes.statusCode < 200 || uploadRes.statusCode >= 300) {
+      final bytes = await widget.photo.readAsBytes();
+      try {
+        await ref
+            .read(uploadDioProvider)
+            .put<void>(
+              uploadUrl,
+              data: Stream.value(bytes),
+              options: Options(
+                headers: {
+                  Headers.contentTypeHeader: 'image/jpeg',
+                  Headers.contentLengthHeader: bytes.length,
+                },
+              ),
+            );
+      } on DioException {
         throw const ApiException(
           message: 'No se pudo subir tu foto. Intenta de nuevo.',
           statusCode: 0,
         );
       }
-      final result = await CheckInApi.confirmCheckIn(
-        placeId: widget.place.placeId,
-        checkinNonce: widget.initiation.checkinNonce,
-        photoKey: widget.initiation.photoKey,
-        capturedAt: widget.capturedAt,
-        photoIsPermanent: _permanent,
-      );
+      final result = await ref
+          .read(checkInApiProvider)
+          .confirmCheckIn(
+            placeId: widget.place.placeId,
+            checkinNonce: widget.initiation.checkinNonce,
+            photoKey: widget.initiation.photoKey,
+            capturedAt: widget.capturedAt,
+            photoIsPermanent: _permanent,
+          );
+      invalidateAfterCheckIn(invalidate);
       if (widget.photo.path.isNotEmpty) {
         try {
           await File(widget.photo.path).delete();
@@ -704,12 +612,9 @@ class _ConfirmStepState extends State<_ConfirmStep> {
       }
       if (!mounted) return;
       _showCelebration(result);
-      Navigator.of(context).popUntil((r) => r.isFirst);
+      context.pop();
     } on ApiException catch (e) {
       if (!mounted) return;
-      // The API's 422 messages here are already user-facing Candela voice
-      // (GPS, expired nonce, stale photo) — show them as-is instead of
-      // assuming every 422 is a GPS problem.
       showToast(context, e.message);
     } catch (_) {
       if (mounted) {
@@ -746,33 +651,33 @@ class _ConfirmStepState extends State<_ConfirmStep> {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.file(File(widget.photo.path), fit: BoxFit.cover),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(
-                spacingScreen,
-                18,
-                spacingScreen,
-                28,
+    const n = CandelaPalette.night;
+    return AlwaysNight(
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Column(
+          children: [
+            Expanded(
+              child: SizedBox(
+                width: double.infinity,
+                child: Image.file(File(widget.photo.path), fit: BoxFit.cover),
               ),
-              decoration: const BoxDecoration(
-                color: surfaceDark,
-                borderRadius: BorderRadius.vertical(
-                  top: Radius.circular(radiusCard),
+            ),
+            Container(
+              padding: EdgeInsets.fromLTRB(
+                spacingScreen,
+                20,
+                spacingScreen,
+                12 + MediaQuery.of(context).padding.bottom,
+              ),
+              decoration: BoxDecoration(
+                color: n.s1,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(radiusSheet),
                 ),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
@@ -781,58 +686,55 @@ class _ConfirmStepState extends State<_ConfirmStep> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '¿Marcar como permanente?',
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
+                              'Guardar en mi historial',
+                              style: candelaType(
+                                size: 15,
+                                weight: FontWeight.w500,
+                                color: n.t1,
                               ),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Las fotos permanentes quedan en tu historial.',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: textDarkSecondary,
-                              ),
+                              'Si no, la foto se apaga con el lugar',
+                              style: candelaType(size: 13, color: n.t2),
                             ),
                           ],
                         ),
                       ),
-                      Switch.adaptive(
+                      const SizedBox(width: 12),
+                      Switch(
                         value: _permanent,
-                        activeTrackColor: candelaAmber,
                         onChanged: _publishing
                             ? null
                             : (v) => setState(() => _permanent = v),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 20),
                   CandelaButton(
-                    label: 'Publicar',
+                    label: 'Publicar en ${widget.place.name}',
+                    kind: ButtonKind.checkIn,
                     loading: _publishing,
                     onTap: _publishing ? null : _publish,
                   ),
-                  const SizedBox(height: 6),
-                  Center(
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: textDarkSecondary,
-                      ),
-                      onPressed: _publishing ? null : widget.onRetake,
-                      child: const Text('Repetir foto'),
-                    ),
+                  const SizedBox(height: 4),
+                  CandelaButton(
+                    label: 'Repetir foto',
+                    kind: ButtonKind.quiet,
+                    height: 44,
+                    expand: false,
+                    onTap: _publishing ? null : widget.onRetake,
                   ),
                 ],
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-// ─── Celebration overlay — "¡Ahí estás! +N puntos." ───────────────────────────
 class _CelebrationOverlay extends StatefulWidget {
   final PointsBreakdown breakdown;
   final VoidCallback onDismiss;
@@ -858,6 +760,7 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
   @override
   Widget build(BuildContext context) {
     final b = widget.breakdown;
+    const n = CandelaPalette.night;
     return Positioned(
       left: spacingScreen,
       right: spacingScreen,
@@ -874,34 +777,27 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
             child: GestureDetector(
               onTap: widget.onDismiss,
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 16,
-                ),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: surfaceDark,
+                  color: n.s1,
                   borderRadius: BorderRadius.circular(radiusCard),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.3),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
+                  border: Border.all(color: n.line),
+                  boxShadow: n.lift,
                 ),
                 child: Row(
                   children: [
                     Container(
                       width: 40,
                       height: 40,
-                      decoration: const BoxDecoration(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: candelaAmber,
+                        color: n.cta,
                       ),
-                      child: const Icon(
-                        Icons.local_fire_department_rounded,
-                        color: Colors.white,
-                        size: 22,
+                      child: BrandMark(
+                        size: 20,
+                        color: n.onCta,
+                        point: n.ctaPoint,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -910,11 +806,12 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '¡Ahí estás! +${b.total} puntos.',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
+                            'Ahí estás · +${b.total} puntos',
+                            style: candelaType(
+                              size: 15,
+                              weight: FontWeight.w500,
+                              color: n.t1,
+                              tabular: true,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -922,9 +819,10 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
                             'Base ${b.base} · x${b.multiplier.toStringAsFixed(1)}'
                             '${b.weeklyBonus > 0 ? ' · racha +${b.weeklyBonus}' : ''}'
                             '${b.planBonus > 0 ? ' · plan +${b.planBonus}' : ''}',
-                            style: const TextStyle(
-                              color: textDarkSecondary,
-                              fontSize: 12.5,
+                            style: candelaType(
+                              size: 13,
+                              color: n.t2,
+                              tabular: true,
                             ),
                           ),
                         ],
@@ -940,4 +838,3 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
     );
   }
 }
-

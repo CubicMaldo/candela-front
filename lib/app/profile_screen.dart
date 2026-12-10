@@ -1,78 +1,56 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../providers/network_providers.dart';
+import '../providers/profile_provider.dart';
+import '../router/routes.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../models.dart';
-import 'package:candela_front/services/api/api_client.dart';
-import 'package:candela_front/services/api/auth_api.dart';
-import 'package:candela_front/services/api/users_api.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
-import 'package:candela_front/services/api/checkin_api.dart';
-import 'package:candela_front/services/api/misc_api.dart';
 import 'widgets.dart';
-import 'settings_screen.dart';
-import 'friends_screen.dart';
-import 'history_screen.dart';
 
 part 'profile_widgets.dart';
 
 /// Own profile — privacy-first by design. Points are collapsed and rankings
 /// are opt-in; the weekly streak is the one number we celebrate by default.
-class MyProfileScreen extends StatefulWidget {
+class MyProfileScreen extends ConsumerStatefulWidget {
   const MyProfileScreen({super.key});
 
   @override
-  State<MyProfileScreen> createState() => _MyProfileScreenState();
+  ConsumerState<MyProfileScreen> createState() => _MyProfileScreenState();
 }
 
-class _MyProfileScreenState extends State<MyProfileScreen> {
-  late Future<User> _profile;
-  late Future<List<MyCheckIn>> _recent;
+class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
   bool _pointsExpanded = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  void _load() {
-    _profile = UsersApi.getMyProfile();
-    _recent = CheckInApi.getMyCheckIns(limit: 5);
-  }
-
-  Future<void> _refresh() async {
-    setState(_load);
-    await _profile;
-  }
-
-  Future<void> _openSettings(User profile) async {
-    await Navigator.push(
-      context,
-      SlideRightRoute(builder: (_) => SettingsScreen(profile: profile)),
-    );
-    if (mounted) setState(_load);
+  Future<User> _refresh() {
+    ref.invalidate(myCheckInsProvider);
+    return ref.refresh(myProfileProvider.future);
   }
 
   Future<void> _optIntoRankings() async {
+    final invalidate = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).invalidate;
     try {
-      await UsersApi.updateRankingOptIn(true);
-      if (mounted) setState(_load);
+      await ref.read(usersApiProvider).updateRankingOptIn(true);
+      invalidate(myProfileProvider);
     } catch (_) {
-      if (mounted) showToast(context, 'No se pudo activar los rankings.');
+      if (mounted) showToast(context, 'No se pudo activar los rankings');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final c = context.palette;
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
-        color: candelaAmber,
+        color: c.t1,
         onRefresh: _refresh,
         child: AsyncView<User>(
-          future: _profile,
+          future: ref.watch(myProfileProvider.future),
           errorTitle: 'No se pudo cargar tu perfil',
           onRetry: _refresh,
           loading: const _ProfileSkeleton(),
@@ -84,41 +62,54 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
               bottomListGap(context),
             ),
             children: [
-              ScreenHeader(
-                title: 'Perfil',
-                padded: false,
-                trailing: SquareIconButton(
+              Align(
+                alignment: Alignment.centerRight,
+                child: CircleIconButton(
                   icon: Icons.settings_outlined,
-                  onTap: () => _openSettings(p),
+                  tooltip: 'Ajustes',
+                  onTap: () => context.push(Routes.settings),
                 ),
               ),
-              const SizedBox(height: 8),
-              Center(
-                child: Column(
-                  children: [
-                    UserAvatar(username: p.username, size: 96),
-                    const SizedBox(height: 14),
-                    Text('@${p.username}', style: textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    BadgeChip(p.badgeLevel),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
               Row(
+                children: [
+                  UserAvatar(username: p.username, size: 64),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '@${p.username}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: candelaType(
+                            size: 28,
+                            weight: FontWeight.w500,
+                            color: c.t1,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        BadgeChip(p.badgeLevel),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 28),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: _StatItem(value: p.checkInCount, label: 'Check-ins'),
                   ),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: GestureDetector(
-                      onTap: () => Navigator.push(
-                        context,
-                        SlideRightRoute(builder: (_) => const FriendsScreen()),
-                      ),
+                      onTap: () => context.push(Routes.friends),
                       child: _StatItem(value: p.friendsCount, label: 'Amigos'),
                     ),
                   ),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: _StatItem(
                       value: p.completedPlansCount,
@@ -127,43 +118,51 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: spacingCardGap),
-              _StreakCard(
-                weeks: p.streakWeeksCurrent,
-                weekCheckins: p.streakWeekCheckins,
-              ),
-              const SizedBox(height: spacingCardGap),
-              _PointsSection(
-                expanded: _pointsExpanded,
-                pointsTotal: p.pointsTotal,
-                pointsSeason: p.pointsSeason,
-                onToggle: () =>
-                    setState(() => _pointsExpanded = !_pointsExpanded),
-              ),
-              const SizedBox(height: spacingCardGap),
-              _RankingsSection(
-                optedIn: p.rankingOptIn,
-                onOptIn: _optIntoRankings,
-              ),
               const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Panel(
+                inset: 32,
                 children: [
-                  Text('Check-ins recientes', style: textTheme.titleSmall),
-                  TextButton(
-                    style: TextButton.styleFrom(foregroundColor: candelaAmber),
-                    onPressed: () => Navigator.push(
-                      context,
-                      SlideRightRoute(
-                        builder: (_) => CheckInHistoryScreen(profile: p),
-                      ),
-                    ),
-                    child: const Text('Ver historial'),
+                  _StreakRow(
+                    weeks: p.streakWeeksCurrent,
+                    weekCheckins: p.streakWeekCheckins,
+                  ),
+                  _PointsRow(
+                    expanded: _pointsExpanded,
+                    pointsTotal: p.pointsTotal,
+                    pointsSeason: p.pointsSeason,
+                    onToggle: () =>
+                        setState(() => _pointsExpanded = !_pointsExpanded),
+                  ),
+                  _RankingRow(
+                    optedIn: p.rankingOptIn,
+                    onOptIn: _optIntoRankings,
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              _RecentCheckIns(future: _recent),
+              const SizedBox(height: 28),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Check-ins recientes',
+                      style: candelaType(
+                        size: 17,
+                        weight: FontWeight.w500,
+                        color: c.t1,
+                      ),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => context.push(Routes.history),
+                    child: Text(
+                      'Ver todo',
+                      style: candelaType(size: 13, color: c.t1),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _RecentCheckIns(future: ref.watch(myCheckInsProvider.future)),
             ],
           ),
         ),

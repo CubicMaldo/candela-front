@@ -1,15 +1,10 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/feed_provider.dart';
+import '../providers/places_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../models.dart';
-import 'package:candela_front/services/api/api_client.dart';
-import 'package:candela_front/services/api/auth_api.dart';
-import 'package:candela_front/services/api/users_api.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
-import 'package:candela_front/services/api/checkin_api.dart';
-import 'package:candela_front/services/api/misc_api.dart';
 import 'widgets.dart';
 import 'photo_viewer.dart';
 import 'place_sheet.dart';
@@ -18,26 +13,19 @@ import 'user_profile_sheet.dart';
 /// The "city scroll" — a near-seamless vertical feed of recent check-in photos
 /// across the city (priority layer 1 = friends, 2 = followed places, 3 = city).
 /// No likes, comments, or shares: Candela's feed is purely ambient discovery.
-class FeedScreen extends StatefulWidget {
+class FeedScreen extends ConsumerStatefulWidget {
   const FeedScreen({super.key});
 
   @override
-  State<FeedScreen> createState() => _FeedScreenState();
+  ConsumerState<FeedScreen> createState() => _FeedScreenState();
 }
 
-class _FeedScreenState extends State<FeedScreen> {
+class _FeedScreenState extends ConsumerState<FeedScreen> {
   final _scrollCtrl = ScrollController();
-  final _events = <CheckInEvent>[];
-
-  late Future<bool> _initial;
-  bool _loadingMore = false;
-  String? _nextCursor;
-  bool _hasMore = true;
 
   @override
   void initState() {
     super.initState();
-    _initial = _load();
     _scrollCtrl.addListener(_onScroll);
   }
 
@@ -48,193 +36,116 @@ class _FeedScreenState extends State<FeedScreen> {
     super.dispose();
   }
 
-  Future<bool> _load() async {
-    final page = await FeedApi.getFeed();
-    if (!mounted) return true;
-    setState(() {
-      _events
-        ..clear()
-        ..addAll(page.events);
-      _nextCursor = page.nextCursor;
-      _hasMore = page.hasMore;
-    });
-    return true;
-  }
-
-  Future<void> _refresh() async {
-    await _load();
-  }
-
   void _onScroll() {
-    if (_loadingMore || !_hasMore) return;
     if (_scrollCtrl.position.pixels >
         _scrollCtrl.position.maxScrollExtent - 400) {
-      _loadMore();
+      ref.read(feedProvider.notifier).loadMore();
     }
   }
 
-  Future<void> _loadMore() async {
-    final cursor = _nextCursor;
-    if (cursor == null) return;
-    setState(() => _loadingMore = true);
-    try {
-      final page = await FeedApi.getFeed(cursor: cursor);
-      if (!mounted) return;
-      setState(() {
-        // Guard against a stale page arriving after a pull-to-refresh reset
-        // the list: appending it would duplicate what is already on screen.
-        final seen = _events.map((e) => e.checkinId).toSet();
-        _events.addAll(page.events.where((e) => seen.add(e.checkinId)));
-        _nextCursor = page.nextCursor;
-        _hasMore = page.hasMore;
-      });
-    } finally {
-      if (mounted) setState(() => _loadingMore = false);
-    }
-  }
+  Future<void> _refresh() => ref.read(feedProvider.notifier).refresh();
 
   @override
   Widget build(BuildContext context) {
-    final topInset = MediaQuery.of(context).padding.top;
-    return Stack(
-      children: [
-        Positioned.fill(child: _buildFeed(context)),
-        // Subtle top scrim so the status bar stays legible over bright photos.
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: topInset + 16,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.28),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
+    final page = ref.watch(feedProvider).value;
+    return SafeArea(
+      bottom: false,
+      child: page != null
+          ? _buildFeed(context, page)
+          : AsyncView<FeedPage>(
+              future: ref.watch(feedProvider.future),
+              errorTitle: 'No se pudo cargar el feed',
+              loading: const FeedSkeleton(),
+              onRetry: () => ref.invalidate(feedProvider),
+              builder: (page) => _buildFeed(context, page),
             ),
-          ),
-        ),
-      ],
     );
   }
 
-  Widget _buildFeed(BuildContext context) {
-    return AsyncView<bool>(
-      future: _initial,
-      errorTitle: 'No se pudo cargar el feed',
-      loading: const FeedSkeleton(),
-      builder: (_) {
-        if (_events.isEmpty) {
-          return RefreshIndicator(
-            color: candelaAmber,
-            onRefresh: _refresh,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: const [SizedBox(height: 140), _EmptyFeed()],
-            ),
+  Widget _buildFeed(BuildContext context, FeedPage page) {
+    final p = context.palette;
+    final events = page.events;
+    if (events.isEmpty) {
+      return RefreshIndicator(
+        color: p.t1,
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: const [_FeedHeader(), SizedBox(height: 80), _EmptyFeed()],
+        ),
+      );
+    }
+    final perLayer = <int, int>{};
+    for (final e in events) {
+      if (e.priorityLayer case final l?) {
+        perLayer[l] = (perLayer[l] ?? 0) + 1;
+      }
+    }
+    return RefreshIndicator(
+      color: p.t1,
+      onRefresh: _refresh,
+      child: ListView.builder(
+        controller: _scrollCtrl,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.only(bottom: bottomListGap(context)),
+        itemCount: events.length + 1 + (page.hasMore ? 1 : 0),
+        itemBuilder: (context, i) {
+          if (i == 0) return const _FeedHeader();
+          final index = i - 1;
+          if (index >= events.length) {
+            return const CandelaLoader(size: 22);
+          }
+          final event = events[index];
+          final layer = event.priorityLayer;
+          final previousLayer = index > 0
+              ? events[index - 1].priorityLayer
+              : null;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (layer != null && layer != previousLayer)
+                _LayerHeader(layer, perLayer[layer] ?? 0),
+              _FeedCard(event),
+            ],
           );
-        }
-        return RefreshIndicator(
-          color: candelaAmber,
-          onRefresh: _refresh,
-          child: ListView.separated(
-            controller: _scrollCtrl,
-            physics: const AlwaysScrollableScrollPhysics(),
-            // Photos slide under the frosted nav bar while scrolling (the
-            // premium translucency), but the last card must be able to rise
-            // fully above it — otherwise its @user/place metadata stays hidden
-            // behind the bar at rest.
-            padding: EdgeInsets.only(bottom: bottomListGap(context)),
-            itemCount: _events.length + (_loadingMore ? 1 : 0),
-            separatorBuilder: (_, _) => const SizedBox(height: 2),
-            itemBuilder: (context, i) {
-              if (i >= _events.length) {
-                return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(
-                    child: SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        color: candelaAmber,
-                        strokeWidth: 2.5,
-                      ),
-                    ),
-                  ),
-                );
-              }
-              final event = _events[i];
-              final layer = event.priorityLayer;
-              final previousLayer = i > 0 ? _events[i - 1].priorityLayer : null;
-              // The list is edge-to-edge (photos slide under the status bar),
-              // so a header at the very top needs the inset or the clock
-              // overlaps its text.
-              final topInset = i == 0
-                  ? MediaQuery.of(context).padding.top
-                  : 0.0;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (layer != null && layer != previousLayer)
-                    Padding(
-                      padding: EdgeInsets.only(top: topInset),
-                      child: _LayerHeader(layer),
-                    ),
-                  _FeedCard(event),
-                ],
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
-}
-
-// ─── Empty state ──────────────────────────────────────────────────────────────
-class _EmptyFeed extends StatelessWidget {
-  const _EmptyFeed();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.local_fire_department_rounded,
-              size: 40,
-              color: secondaryOn(context),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'Todavía está tranquilo por aquí. La noche es joven.',
-              textAlign: TextAlign.center,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: secondaryOn(context)),
-            ),
-          ],
-        ),
+        },
       ),
     );
   }
 }
 
-// ─── Layer header ─────────────────────────────────────────────────────────────
-/// Subtle separator between the feed's priority layers (spec §9.3): friends,
-/// followed places, then the rest of the city.
+class _FeedHeader extends StatelessWidget {
+  const _FeedHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    return const ScreenHeader(
+      title: 'Barranquilla, ahora',
+      subtitle: 'Fotos de las últimas 4 horas. Se apagan solas',
+      large: false,
+    );
+  }
+}
+
+class _EmptyFeed extends StatelessWidget {
+  const _EmptyFeed();
+
+  @override
+  Widget build(BuildContext context) {
+    return const EmptyState(
+      icon: Icons.image_outlined,
+      title: 'Todavía está tranquilo',
+      message:
+          'La noche es joven. Las fotos aparecen aquí cuando alguien hace check-in',
+    );
+  }
+}
+
+/// Separator between the feed's priority layers (spec §9.3).
 class _LayerHeader extends StatelessWidget {
   final int layer;
-  const _LayerHeader(this.layer);
+  final int count;
+  const _LayerHeader(this.layer, this.count);
 
   static const _labels = {
     1: 'Tu gente',
@@ -246,148 +157,168 @@ class _LayerHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = _labels[layer];
     if (label == null) return const SizedBox.shrink();
+    final p = context.palette;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(spacingScreen, 14, spacingScreen, 8),
+      padding: const EdgeInsets.fromLTRB(spacingScreen, 16, spacingScreen, 12),
       child: Row(
         children: [
           Text(
             label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: secondaryOn(context),
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.4,
-            ),
+            style: candelaType(size: 15, weight: FontWeight.w500, color: p.t1),
           ),
-          const SizedBox(width: 10),
-          const Expanded(child: Divider(thickness: 0.5)),
+          const SizedBox(width: 8),
+          Text(
+            '$count',
+            style: candelaType(size: 13, color: p.t3, tabular: true),
+          ),
         ],
       ),
     );
   }
 }
 
-// ─── Feed card ────────────────────────────────────────────────────────────────
-class _FeedCard extends StatelessWidget {
+class _FeedCard extends ConsumerWidget {
   final CheckInEvent event;
   const _FeedCard(this.event);
 
-  Future<void> _openPlace(BuildContext context) async {
-    final place = await PlacesApi.getPlaceDetail(event.place.placeId);
+  Future<void> _openPlace(BuildContext context, WidgetRef ref) async {
+    final place = await ref.read(
+      placeDetailProvider(event.place.placeId).future,
+    );
     if (context.mounted) showPlaceSheet(context, place);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return GestureDetector(
-      // Photo tap opens the full-screen viewer; the place name below goes to
-      // the event screen (spec §9.2). Cards without a photo go to the place.
-      onTap: () => event.photoUrl != null
-          ? showPhotoViewer(context, event)
-          : _openPlace(context),
-      child: AspectRatio(
-        aspectRatio: 4 / 3,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Hero(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
+          onTap: () => event.photoUrl != null
+              ? showPhotoViewer(context, event)
+              : _openPlace(context, ref),
+          child: AspectRatio(
+            aspectRatio: 1 / 1.2,
+            child: Hero(
               tag: 'checkin-photo-${event.checkinId}',
-              child: _Photo(photoUrl: event.photoUrl),
+              child: FeedPhoto(photoUrl: event.photoUrl),
             ),
-            // Bottom gradient: transparent at top 60%, fades to dark at bottom
-            const Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: [0.6, 1.0],
-                    colors: [Colors.transparent, Color(0x99000000)],
-                  ),
-                ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            spacingScreen,
+            12,
+            spacingScreen,
+            20,
+          ),
+          child: Row(
+            children: [
+              GestureDetector(
+                onTap: () => showUserProfileSheet(context, event.user.username),
+                child: UserAvatar(username: event.user.username, size: 32),
               ),
-            ),
-            Positioned(
-              left: 14,
-              right: 14,
-              bottom: 12,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            GestureDetector(
-                              onTap: () => showUserProfileSheet(
-                                context,
-                                event.user.username,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    GestureDetector(
+                      onTap: () =>
+                          showUserProfileSheet(context, event.user.username),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              '@${event.user.username}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: candelaType(
+                                size: 15,
+                                weight: FontWeight.w500,
+                                color: p.t1,
                               ),
-                              child: Text(
-                                '@${event.user.username}',
-                                style: textTheme.labelMedium?.copyWith(
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                            if (event.user.isFriend) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: candelaAmber.withValues(alpha: 0.18),
-                                  borderRadius: BorderRadius.circular(
-                                    radiusPill,
-                                  ),
-                                ),
-                                child: Text(
-                                  'Amigo',
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: candelaAmber,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        GestureDetector(
-                          onTap: () => _openPlace(context),
-                          child: Text(
-                            event.place.name,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: candelaAmber,
                             ),
                           ),
-                        ),
-                      ],
+                          if (event.user.isFriend) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              'amigo',
+                              style: candelaType(size: 13, color: p.t3),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  if (!event.photoIsPermanent) ...[
-                    Icon(
-                      Icons.hourglass_bottom_rounded,
-                      size: 13,
-                      color: Colors.white.withValues(alpha: 0.7),
+                    const SizedBox(height: 2),
+                    GestureDetector(
+                      onTap: () => _openPlace(context, ref),
+                      child: Text(
+                        'en ${event.place.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: candelaType(size: 13, color: p.t2),
+                      ),
                     ),
-                    const SizedBox(width: 4),
                   ],
-                  Text(
-                    timeAgo(event.checkedInAt),
-                    style: textTheme.bodySmall?.copyWith(
-                      color: textDarkSecondary,
-                    ),
-                  ),
-                ],
+                ),
               ),
+              const SizedBox(width: 10),
+              if (event.photoIsPermanent)
+                Icon(Icons.push_pin_outlined, size: 14, color: p.t2)
+              else
+                Mecha(
+                  left: Mecha.fraction(event.liveLeft, liveWindow),
+                  size: 14,
+                ),
+              const SizedBox(width: 6),
+              Text(
+                timeAgo(event.checkedInAt),
+                style: candelaType(size: 13, color: p.t3, tabular: true),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Feed photo; expired or missing photos fall back to a quiet placeholder.
+class FeedPhoto extends StatelessWidget {
+  final String? photoUrl;
+  const FeedPhoto({super.key, required this.photoUrl});
+
+  @override
+  Widget build(BuildContext context) {
+    final expired = _Expired(palette: context.palette);
+    if (photoUrl == null) return expired;
+    return CachedNetworkImage(
+      imageUrl: photoUrl!,
+      fit: BoxFit.cover,
+      errorWidget: (_, _, _) => expired,
+    );
+  }
+}
+
+class _Expired extends StatelessWidget {
+  final CandelaPalette palette;
+  const _Expired({required this.palette});
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: palette.s2,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.hide_image_outlined, size: 28, color: palette.t3),
+            const SizedBox(height: 6),
+            Text(
+              'Foto expirada',
+              style: candelaType(size: 13, color: palette.t2),
             ),
           ],
         ),
@@ -395,70 +326,3 @@ class _FeedCard extends StatelessWidget {
     );
   }
 }
-
-// ─── Photo (handles expired / missing photos) ────────────────────────────────
-class FeedPhoto extends StatelessWidget {
-  final String? photoUrl;
-  const FeedPhoto({super.key, required this.photoUrl});
-
-  @override
-  Widget build(BuildContext context) {
-    if (photoUrl == null) {
-      return const ColoredBox(
-        color: candelaNight,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.local_fire_department_rounded,
-                size: 32,
-                color: textDarkSecondary,
-              ),
-              SizedBox(height: 6),
-              Text(
-                'Foto expirada',
-                style: TextStyle(
-                  color: textDarkSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    return CachedNetworkImage(
-      imageUrl: photoUrl!,
-      fit: BoxFit.cover,
-      errorWidget: (_, _, _) => const ColoredBox(
-        color: candelaNight,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.local_fire_department_rounded,
-                size: 32,
-                color: textDarkSecondary,
-              ),
-              SizedBox(height: 6),
-              Text(
-                'Foto expirada',
-                style: TextStyle(
-                  color: textDarkSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-typedef _Photo = FeedPhoto;
-

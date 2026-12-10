@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'enums.dart';
-
+import 'helpers.dart';
 
 // ─── Feed embedded refs ──────────────────────────────────────────────────────
 class FeedUser {
@@ -44,7 +44,6 @@ class FeedPlace {
     isFollowed: j['is_followed'] == true,
   );
 }
-
 
 // ─── CheckInEvent (feed item) ────────────────────────────────────────────────
 /// One page of the city feed. [nextCursor] is an opaque token from the API and
@@ -92,8 +91,10 @@ class CheckInEvent {
     checkedInAt: parseDate(j['checked_in_at'] ?? j['timestamp']),
     priorityLayer: (j['priority_layer'] as num?)?.toInt(),
   );
-}
 
+  /// Time until this photo goes dark with the place.
+  Duration get liveLeft => liveLeftSince(checkedInAt);
+}
 
 // ─── MyCheckIn (own history — GET /api/me/check-ins) ─────────────────────────
 class MyCheckIn {
@@ -124,7 +125,6 @@ class MyCheckIn {
     checkedInAt: parseDate(j['checked_in_at']),
   );
 }
-
 
 // ─── FeedCursor (Base64Url Layer|CheckedInAt|EventID) ────────────────────────
 class FeedCursor {
@@ -180,4 +180,3 @@ class FeedCursor {
     'event_id': eventId,
   };
 }
-

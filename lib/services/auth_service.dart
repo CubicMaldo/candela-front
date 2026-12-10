@@ -43,27 +43,29 @@ class GoogleAuthOutcome {
 
 /// Holds the session pair. The access token expires after an hour; the refresh
 /// token is what actually keeps the user signed in, and is exchanged for a new
-/// pair transparently by [ApiService].
+/// pair transparently by `AuthInterceptor`.
 class TokenStorage {
+  const TokenStorage();
+
   static const _storage = FlutterSecureStorage();
   static const _key = 'candela_auth_token';
   static const _refreshKey = 'candela_refresh_token';
 
-  static Future<void> save(String token, {String? refreshToken}) async {
+  Future<void> save(String token, {String? refreshToken}) async {
     await _storage.write(key: _key, value: token);
     if (refreshToken != null && refreshToken.isNotEmpty) {
       await _storage.write(key: _refreshKey, value: refreshToken);
     }
   }
 
-  static Future<void> saveSession(AuthResult result) =>
+  Future<void> saveSession(AuthResult result) =>
       save(result.token, refreshToken: result.refreshToken);
 
-  static Future<String?> get() => _storage.read(key: _key);
+  Future<String?> get() => _storage.read(key: _key);
 
-  static Future<String?> getRefresh() => _storage.read(key: _refreshKey);
+  Future<String?> getRefresh() => _storage.read(key: _refreshKey);
 
-  static Future<void> clear() async {
+  Future<void> clear() async {
     await _storage.delete(key: _key);
     await _storage.delete(key: _refreshKey);
   }

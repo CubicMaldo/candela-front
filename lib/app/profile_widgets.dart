@@ -1,56 +1,49 @@
 part of 'profile_screen.dart';
 
-// ─── Loading skeleton ─────────────────────────────────────────────────────────
 class _ProfileSkeleton extends StatelessWidget {
   const _ProfileSkeleton();
 
   @override
   Widget build(BuildContext context) {
-    return Skeleton(
-      child: ListView(
-        physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          spacingScreen,
-          24,
-          spacingScreen,
-          24,
+    return const Skeleton(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(spacingScreen, 64, spacingScreen, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                SkeletonBox(height: 64, circle: true),
+                SizedBox(width: 16),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkeletonBox(width: 140, height: 24),
+                    SizedBox(height: 8),
+                    SkeletonBox(width: 120),
+                  ],
+                ),
+              ],
+            ),
+            SizedBox(height: 28),
+            Row(
+              children: [
+                SkeletonBox(width: 60, height: 36),
+                SizedBox(width: 40),
+                SkeletonBox(width: 60, height: 36),
+                SizedBox(width: 40),
+                SkeletonBox(width: 60, height: 36),
+              ],
+            ),
+            SizedBox(height: 24),
+            SkeletonBox(width: double.infinity, height: 180, radius: 14),
+          ],
         ),
-        children: [
-          const Center(child: SkeletonBox(height: 96, circle: true)),
-          const SizedBox(height: 14),
-          const Center(child: SkeletonBox(width: 120)),
-          const SizedBox(height: 10),
-          const Center(
-            child: SkeletonBox(width: 90, height: 24, radius: radiusPill),
-          ),
-          const SizedBox(height: 28),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: const [
-              SkeletonBox(width: 60, height: 36),
-              SkeletonBox(width: 60, height: 36),
-              SkeletonBox(width: 60, height: 36),
-            ],
-          ),
-          const SizedBox(height: spacingCardGap),
-          const SkeletonBox(
-            width: double.infinity,
-            height: 72,
-            radius: radiusCard,
-          ),
-          const SizedBox(height: spacingCardGap),
-          const SkeletonBox(
-            width: double.infinity,
-            height: 48,
-            radius: radiusCard,
-          ),
-        ],
       ),
     );
   }
 }
 
-// ─── Stat item ────────────────────────────────────────────────────────────────
 class _StatItem extends StatelessWidget {
   final int value;
   final String label;
@@ -58,82 +51,117 @@ class _StatItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final p = context.palette;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('$value', style: textTheme.titleSmall),
-        const SizedBox(height: 2),
         Text(
-          label,
-          textAlign: TextAlign.center,
-          style: textTheme.labelSmall?.copyWith(color: secondaryOn(context)),
+          '$value',
+          style: candelaType(
+            size: 28,
+            weight: FontWeight.w500,
+            color: p.t1,
+            tabular: true,
+          ),
         ),
+        const SizedBox(height: 2),
+        Text(label, style: candelaType(size: 13, color: p.t2)),
       ],
     );
   }
 }
 
-// ─── Streak card — the hero ───────────────────────────────────────────────────
-class _StreakCard extends StatelessWidget {
-  final int weeks;
-  final int weekCheckins;
-  const _StreakCard({required this.weeks, required this.weekCheckins});
+class _PanelRow extends StatelessWidget {
+  final Widget leading;
+  final String title;
+  final String subtitle;
+  final bool big;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  const _PanelRow({
+    required this.leading,
+    required this.title,
+    required this.subtitle,
+    this.big = false,
+    this.trailing,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final surface = Theme.of(context).brightness == Brightness.dark
-        ? surfaceDark
-        : Theme.of(context).colorScheme.surface;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(spacingCard),
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(radiusCard),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.local_fire_department_rounded,
-                size: 20,
-                color: candelaAmber,
+    final p = context.palette;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(
+          children: [
+            SizedBox.square(dimension: 20, child: Center(child: leading)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: candelaType(
+                      size: big ? 17 : 15,
+                      weight: FontWeight.w500,
+                      color: p.t1,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: candelaType(size: 13, color: p.t2, tabular: true),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(switch (weeks) {
-                  0 => 'Sin racha activa',
-                  1 => '1 semana seguida',
-                  _ => '$weeks semanas seguidas',
-                }, style: textTheme.titleSmall?.copyWith(color: candelaAmber)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            weeks == 0
-                ? 'Empieza tu racha esta semana.'
-                : weekCheckins == 1
-                ? '1 check-in esta semana'
-                : '$weekCheckins check-ins esta semana',
-            style: textTheme.bodySmall?.copyWith(color: secondaryOn(context)),
-          ),
-        ],
+            ),
+            ?trailing,
+          ],
+        ),
       ),
     );
   }
 }
 
-// ─── Points section — collapsed by default, never the hero ───────────────────
-class _PointsSection extends StatelessWidget {
+class _StreakRow extends StatelessWidget {
+  final int weeks;
+  final int weekCheckins;
+  const _StreakRow({required this.weeks, required this.weekCheckins});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return _PanelRow(
+      big: true,
+      leading: BrandMark(
+        size: 20,
+        color: weeks == 0 ? p.t3 : p.ink,
+        point: weeks == 0 ? p.t3 : p.ember,
+      ),
+      title: switch (weeks) {
+        0 => 'Sin racha activa',
+        1 => '1 semana seguida',
+        _ => '$weeks semanas seguidas',
+      },
+      subtitle: weeks == 0
+          ? 'Empieza tu racha esta semana'
+          : weekCheckins == 1
+          ? '1 check-in esta semana'
+          : '$weekCheckins check-ins esta semana',
+    );
+  }
+}
+
+/// Points stay private and collapsed: never the hero.
+class _PointsRow extends StatelessWidget {
   final bool expanded;
   final int pointsTotal;
   final int pointsSeason;
   final VoidCallback onToggle;
-  const _PointsSection({
+  const _PointsRow({
     required this.expanded,
     required this.pointsTotal,
     required this.pointsSeason,
@@ -142,108 +170,72 @@ class _PointsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextButton.icon(
-          style: TextButton.styleFrom(
-            foregroundColor: secondaryOn(context),
-            padding: EdgeInsets.zero,
-          ),
-          onPressed: onToggle,
-          icon: Icon(
-            expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-            size: 18,
-          ),
-          label: const Text('Ver mis puntos'),
-        ),
-        if (expanded)
-          Padding(
-            padding: const EdgeInsets.only(top: 4, left: 4),
-            child: Row(
-              children: [
-                Text(
-                  'Puntos totales: $pointsTotal',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: secondaryOn(context),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Text(
-                  'Esta temporada: $pointsSeason',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: secondaryOn(context),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
+    final p = context.palette;
+    return _PanelRow(
+      onTap: onToggle,
+      leading: Icon(Icons.lock_outline_rounded, size: 20, color: p.t2),
+      title: 'Mis puntos',
+      subtitle: expanded
+          ? '$pointsTotal en total · $pointsSeason esta temporada'
+          : 'Solo tú los ves',
+      trailing: AnimatedRotation(
+        turns: expanded ? .25 : 0,
+        duration: const Duration(milliseconds: 160),
+        child: Icon(Icons.chevron_right_rounded, size: 18, color: p.t3),
+      ),
     );
   }
 }
 
-// ─── Rankings section — opt-in only ───────────────────────────────────────────
-class _RankingsSection extends StatefulWidget {
+/// Rankings are opt-in only.
+class _RankingRow extends ConsumerStatefulWidget {
   final bool optedIn;
   final VoidCallback onOptIn;
-  const _RankingsSection({required this.optedIn, required this.onOptIn});
+  const _RankingRow({required this.optedIn, required this.onOptIn});
 
   @override
-  State<_RankingsSection> createState() => _RankingsSectionState();
+  ConsumerState<_RankingRow> createState() => _RankingRowState();
 }
 
-class _RankingsSectionState extends State<_RankingsSection> {
+class _RankingRowState extends ConsumerState<_RankingRow> {
   Future<RankingResponse>? _ranking;
 
   @override
-  void didUpdateWidget(covariant _RankingsSection old) {
+  void didUpdateWidget(covariant _RankingRow old) {
     super.didUpdateWidget(old);
     if (widget.optedIn != old.optedIn) _ranking = null;
   }
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final p = context.palette;
+    final icon = Icon(Icons.people_outline_rounded, size: 20, color: p.t2);
     if (!widget.optedIn) {
-      return TextButton.icon(
-        style: TextButton.styleFrom(
-          foregroundColor: secondaryOn(context),
-          padding: EdgeInsets.zero,
-        ),
-        onPressed: widget.onOptIn,
-        icon: const Icon(Icons.leaderboard_outlined, size: 18),
-        label: const Text('Participar en rankings'),
+      return _PanelRow(
+        onTap: widget.onOptIn,
+        leading: icon,
+        title: 'Ranking de amigos',
+        subtitle: 'Apagado. Actívalo si quieres compararte',
+        trailing: Icon(Icons.chevron_right_rounded, size: 18, color: p.t3),
       );
     }
-    _ranking ??= MiscApi.getFriendsRanking();
+    _ranking ??= ref.read(miscApiProvider).getFriendsRanking();
     return FutureBuilder<RankingResponse>(
       future: _ranking,
       builder: (context, snap) {
         final rank = snap.data?.userRank;
-        return Row(
-          children: [
-            const Icon(
-              Icons.leaderboard_rounded,
-              size: 18,
-              color: candelaAmber,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              rank != null
-                  ? 'Estás en el puesto #$rank del ranking de amigos'
-                  : 'Aún no tienes posición en el ranking de amigos',
-              style: textTheme.bodySmall?.copyWith(color: secondaryOn(context)),
-            ),
-          ],
+        return _PanelRow(
+          leading: icon,
+          title: 'Ranking de amigos',
+          subtitle: rank != null
+              ? 'Vas de #$rank entre tus amigos'
+              : 'Aún no tienes posición',
         );
       },
     );
   }
 }
 
-// ─── Recent check-ins strip ───────────────────────────────────────────────────
 class _RecentCheckIns extends StatelessWidget {
   final Future<List<MyCheckIn>> future;
   const _RecentCheckIns({required this.future});
@@ -256,57 +248,69 @@ class _RecentCheckIns extends StatelessWidget {
       builder: (events) {
         if (events.isEmpty) {
           return const EmptyState(
-            icon: Icons.local_fire_department_outlined,
+            icon: Icons.image_outlined,
             title: 'Aún no tienes check-ins',
-            message: 'Tus visitas recientes van a aparecer aquí.',
+            message: 'Tus visitas recientes van a aparecer aquí',
           );
         }
-        final textTheme = Theme.of(context).textTheme;
-        return SizedBox(
-          height: 64,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: events.length,
-            separatorBuilder: (_, _) => const SizedBox(width: spacingCardGap),
-            itemBuilder: (_, i) {
-              final e = events[i];
-              return Container(
-                width: 160,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surface,
-                  borderRadius: BorderRadius.circular(radiusCard),
-                  border: Border.all(
-                    color: borderInactive.withValues(alpha: 0.3),
+        final p = context.palette;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final tile = (constraints.maxWidth - 16) / 3;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < 3; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  SizedBox(
+                    width: tile,
+                    child: i >= events.length
+                        ? null
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                  radiusSmall,
+                                ),
+                                child: SizedBox.square(
+                                  dimension: tile,
+                                  child: events[i].photoUrl == null
+                                      ? ColoredBox(color: p.s2)
+                                      : CachedNetworkImage(
+                                          imageUrl: events[i].photoUrl!,
+                                          fit: BoxFit.cover,
+                                          errorWidget: (_, _, _) =>
+                                              ColoredBox(color: p.s2),
+                                        ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                events[i].place.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: candelaType(
+                                  size: 13,
+                                  weight: FontWeight.w500,
+                                  color: p.t1,
+                                ),
+                              ),
+                              Text(
+                                timeAgo(events[i].checkedInAt),
+                                style: candelaType(
+                                  size: 11,
+                                  weight: FontWeight.w500,
+                                  color: p.t3,
+                                ),
+                              ),
+                            ],
+                          ),
                   ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      e.place.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      timeAgo(e.checkedInAt),
-                      style: textTheme.bodySmall?.copyWith(
-                        color: secondaryOn(context),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+                ],
+              ],
+            );
+          },
         );
       },
     );

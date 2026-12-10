@@ -1,85 +1,107 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:go_router/go_router.dart';
+import '../router/routes.dart';
 import '../theme.dart';
 import '../services/google_signin_service.dart';
-import '../app/widgets.dart' show showToast;
+import '../app/widgets.dart'
+    show ButtonKind, CandelaButton, Wordmark, showToast;
 import 'widgets.dart';
 import 'google_flow_button.dart';
-import 'join_screen.dart';
-import 'login_screen.dart';
 
-/// First screen for unauthenticated users — minimal, dark, premium. The
-/// Candela wordmark over near-black is the most authentic expression of the
-/// brand (see CANDELA_ESPECIFICACIONES_FUNCIONALES.md §3.5).
+/// First screen for unauthenticated users, always rendered in the night palette.
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AlwaysNight(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
+    const n = CandelaPalette.night;
     return Scaffold(
-      backgroundColor: candelaNight,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: spacingScreen,
-            vertical: 32,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset('assets/images/city_night.png', fit: BoxFit.cover),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  n.bg.withValues(alpha: 0.25),
+                  n.bg.withValues(alpha: 0.1),
+                  n.bg.withValues(alpha: 0.92),
+                  n.bg,
+                ],
+              ),
+            ),
           ),
-          child: Column(
-            children: [
-              const Spacer(flex: 3),
-              Center(
-                child: Column(
-                  children: [
-                    Text(
-                      'Candela',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 40,
-                        fontWeight: FontWeight.w700,
-                        color: candelaAmber,
-                        letterSpacing: -0.5,
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                spacingScreen,
+                0,
+                spacingScreen,
+                24,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Wordmark(size: 56),
+                  const SizedBox(height: 12),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 300),
+                    child: Text(
+                      'Lo que está prendido en Barranquilla, ahora',
+                      style: candelaType(
+                        size: 22,
+                        weight: FontWeight.w400,
+                        color: n.t2,
+                        height: 28 / 22,
+                        letterSpacing: -0.2,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Lo que está prendido',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w400,
-                        color: textDarkSecondary,
+                  ),
+                  const SizedBox(height: 40),
+                  CandelaButton(
+                    label: 'Entrar',
+                    onTap: () => context.push(Routes.login),
+                  ),
+                  const SizedBox(height: spacingCardGap),
+                  CandelaButton(
+                    label: 'Crear cuenta',
+                    kind: ButtonKind.secondary,
+                    onTap: () => context.push(Routes.join),
+                  ),
+                  if (GoogleSignInService.isConfigured) ...[
+                    const SizedBox(height: 20),
+                    const AuthDivider(),
+                    const SizedBox(height: 20),
+                    Builder(
+                      builder: (ctx) => GoogleFlowButton(
+                        onError: (msg) => showToast(ctx, msg),
                       ),
                     ),
                   ],
-                ),
+                  const SizedBox(height: 20),
+                  Center(
+                    child: Text(
+                      'Solo para mayores de 18 años · Mapa © OpenStreetMap',
+                      textAlign: TextAlign.center,
+                      style: candelaType(
+                        size: 11,
+                        weight: FontWeight.w500,
+                        color: n.t3,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const Spacer(flex: 4),
-              CandelaButton(
-                label: 'Entrar',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LoginScreen()),
-                ),
-              ),
-              const SizedBox(height: spacingCardGap),
-              CandelaButton(
-                label: 'Crear cuenta',
-                primary: false,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const JoinScreen()),
-                ),
-              ),
-              if (GoogleSignInService.isConfigured) ...[
-                const SizedBox(height: 20),
-                const AuthDivider(),
-                const SizedBox(height: 20),
-                Builder(
-                  builder: (ctx) =>
-                      GoogleFlowButton(onError: (msg) => showToast(ctx, msg)),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

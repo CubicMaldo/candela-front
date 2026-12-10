@@ -51,7 +51,8 @@ En `201 Created`, la respuesta retorna la sesión completa:
   
   > [!IMPORTANT]
   > **Rotación Atómica y Detección de Reúso (RFC 6819):** Cada llamada a `/refresh` invalida el refresh token utilizado y emite uno nuevo. Si un refresh token ya usado vuelve a enviarse (por ejemplo, en llamadas paralelas desincronizadas o por replay attack), el servidor revoca en cascada todas las sesiones activas del usuario.
-  > Implementa un **mutex o promesa compartida (`_refreshInFlight`)** en el cliente para que múltiples peticiones concurrentes que reciban un 401 compartan una sola llamada de refresco.
+  > Implementa un **mutex o promesa compartida** en el cliente para que múltiples peticiones concurrentes que reciban un 401 compartan una sola llamada de refresco.
+  > En `candela_front` esto lo resuelve `AuthInterceptor` (`QueuedInterceptor` de Dio en `lib/services/api/api_client.dart`). Atiende los 401 de uno en uno: el primero rota el refresh token y los siguientes reintentan con el access token ya renovado. El refresh y el reintento usan un `Dio` sin interceptor.
 
 ### 1.5 Cierre de Sesión (Logout)
 Enviar `POST /api/auth/logout` con `{ "refresh_token": "<token_actual>" }` -> `204 No Content`.
@@ -184,6 +185,9 @@ sequenceDiagram
    <bytes_binarios_de_la_foto>
    ```
    *Esta subida va directamente a MinIO/S3, no satura el servidor de la API.*
+
+   > [!WARNING]
+   > **Sin header `Authorization`:** la URL presignada ya trae la firma. Un `Bearer` extra rompe la firma S3/MinIO. En `candela_front` la subida usa `uploadDioProvider`, una instancia de `Dio` sin `AuthInterceptor` ni `baseUrl`.
    
    > [!NOTE]
    > **Ajuste de Host en Entorno Local:** En emuladores Android, `upload_url` puede venir con `http://localhost:9000` o `http://minio:9000`. Reemplázalo con `http://10.0.2.2:9000` antes del `PUT`. En iOS Simulator o dispositivos físicos, usa la IP accesible de tu máquina en la red local.
@@ -541,7 +545,8 @@ El servidor responde con un objeto de error estándar:
 | Variable / Servicio | Entorno Local / Emulador | Notas |
 |---|---|---|
 | `API_BASE_URL` (iOS / Web) | `http://localhost:8080` | Servidor API en Gin |
-| `API_BASE_URL` (Android Emulator) | `http://10.0.2.2:8080` | Loopback al host de la máquina de desarrollo |
+| `API_BASE_URL` (Android Emulator) | `http://10.0.2.2:8080` | Loopback al host de la máquina de desarrollo. Se pasa con `--dart-define`, sin el sufijo `/api`. |
+| `MAP_STYLE_DARK_URL` / `MAP_STYLE_LIGHT_URL` | vacío | Estilo MapLibre remoto opcional. Vacío usa `assets/map/style_*.json` con teselas vectoriales de OpenFreeMap. |
 | MinIO Storage (iOS / Web) | `http://localhost:9000` | S3 API para subida y visualización de fotos |
 | MinIO Storage (Android Emulator) | `http://10.0.2.2:9000` | Sustituir `localhost` o `minio` en `upload_url` |
 | Consola MinIO (Web) | `http://localhost:9001` | Credenciales por defecto: `minioadmin` / `minioadmin` |

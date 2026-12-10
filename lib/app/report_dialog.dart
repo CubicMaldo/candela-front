@@ -1,16 +1,10 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/network_providers.dart';
 import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../models.dart';
-import 'package:candela_front/services/api/api_client.dart';
-import 'package:candela_front/services/api/auth_api.dart';
-import 'package:candela_front/services/api/users_api.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
-import 'package:candela_front/services/api/checkin_api.dart';
-import 'package:candela_front/services/api/misc_api.dart';
 import '../services/auth_service.dart' show ApiException;
-import 'widgets.dart' show showToast;
+import 'widgets.dart' show CandelaButton, showToast;
 
 /// Shows a dialog to report inappropriate content, users, or places
 /// per FRONTEND_GUIDE.md §9 (POST /api/reports).
@@ -30,7 +24,7 @@ Future<bool?> showReportDialog(
   );
 }
 
-class _ReportDialog extends StatefulWidget {
+class _ReportDialog extends ConsumerStatefulWidget {
   final String targetType;
   final String targetId;
   final String? targetName;
@@ -42,10 +36,10 @@ class _ReportDialog extends StatefulWidget {
   });
 
   @override
-  State<_ReportDialog> createState() => _ReportDialogState();
+  ConsumerState<_ReportDialog> createState() => _ReportDialogState();
 }
 
-class _ReportDialogState extends State<_ReportDialog> {
+class _ReportDialogState extends ConsumerState<_ReportDialog> {
   static const _reasons = [
     ('Contenido inapropiado', 'INAPPROPRIATE_CONTENT'),
     ('Acoso o intimidación', 'HARASSMENT'),
@@ -69,14 +63,16 @@ class _ReportDialogState extends State<_ReportDialog> {
     setState(() => _submitting = true);
     try {
       final commentText = _commentCtrl.text.trim();
-      await MiscApi.createReport(
-        CreateReportRequest(
-          targetType: widget.targetType,
-          targetId: widget.targetId,
-          reason: _selectedReason,
-          comment: commentText.isEmpty ? null : commentText,
-        ),
-      );
+      await ref
+          .read(miscApiProvider)
+          .createReport(
+            CreateReportRequest(
+              targetType: widget.targetType,
+              targetId: widget.targetId,
+              reason: _selectedReason,
+              comment: commentText.isEmpty ? null : commentText,
+            ),
+          );
       if (!mounted) return;
       Navigator.pop(context, true);
       showToast(context, 'Gracias por avisarnos. Revisaremos el reporte.');
@@ -93,25 +89,24 @@ class _ReportDialogState extends State<_ReportDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? surfaceDark : Colors.white;
+    final p = context.palette;
 
     final typeLabel = switch (widget.targetType.toUpperCase()) {
       'PHOTO' => 'esta foto',
-      'USER' => widget.targetName != null ? '@${widget.targetName}' : 'este usuario',
+      'USER' =>
+        widget.targetName != null ? '@${widget.targetName}' : 'este usuario',
       'PLACE' => widget.targetName ?? 'este lugar',
       _ => 'este contenido',
     };
 
     return AlertDialog(
-      backgroundColor: bg,
+      backgroundColor: p.s1,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(radiusCard),
+        borderRadius: BorderRadius.circular(radiusSheet),
       ),
       title: Text(
         'Denunciar $typeLabel',
-        style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        style: candelaType(size: 17, weight: FontWeight.w500, color: p.t1),
       ),
       content: SingleChildScrollView(
         child: Column(
@@ -120,14 +115,15 @@ class _ReportDialogState extends State<_ReportDialog> {
           children: [
             Text(
               'Ayúdanos a mantener la comunidad segura.',
-              style: textTheme.bodySmall?.copyWith(color: secondaryOn(context)),
+              style: candelaType(size: 13, color: p.t2),
             ),
             const SizedBox(height: 14),
             Text(
               'Motivo',
-              style: textTheme.labelSmall?.copyWith(
-                color: secondaryOn(context),
-                fontWeight: FontWeight.w700,
+              style: candelaType(
+                size: 13,
+                weight: FontWeight.w500,
+                color: p.t2,
               ),
             ),
             const SizedBox(height: 6),
@@ -135,18 +131,21 @@ class _ReportDialogState extends State<_ReportDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(radiusMedium),
-                border: Border.all(color: borderInactive.withValues(alpha: 0.5)),
+                border: Border.all(color: p.line2),
               ),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
                   isExpanded: true,
                   value: _selectedReason,
-                  dropdownColor: bg,
+                  dropdownColor: p.s1,
                   items: [
                     for (final (label, code) in _reasons)
                       DropdownMenuItem(
                         value: code,
-                        child: Text(label, style: textTheme.bodyMedium),
+                        child: Text(
+                          label,
+                          style: candelaType(size: 15, color: p.t1),
+                        ),
                       ),
                   ],
                   onChanged: _submitting
@@ -160,9 +159,10 @@ class _ReportDialogState extends State<_ReportDialog> {
             const SizedBox(height: 14),
             Text(
               'Detalles adicionales (opcional)',
-              style: textTheme.labelSmall?.copyWith(
-                color: secondaryOn(context),
-                fontWeight: FontWeight.w700,
+              style: candelaType(
+                size: 13,
+                weight: FontWeight.w500,
+                color: p.t2,
               ),
             ),
             const SizedBox(height: 6),
@@ -170,24 +170,9 @@ class _ReportDialogState extends State<_ReportDialog> {
               controller: _commentCtrl,
               maxLines: 3,
               enabled: !_submitting,
-              decoration: InputDecoration(
+              style: candelaType(size: 15, color: p.t1),
+              decoration: const InputDecoration(
                 hintText: 'Cuéntanos qué sucedió...',
-                hintStyle: textTheme.bodySmall?.copyWith(
-                  color: secondaryOn(context).withValues(alpha: 0.7),
-                ),
-                filled: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(radiusMedium),
-                  borderSide: BorderSide(
-                    color: borderInactive.withValues(alpha: 0.5),
-                  ),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(radiusMedium),
-                  borderSide: BorderSide(
-                    color: borderInactive.withValues(alpha: 0.5),
-                  ),
-                ),
               ),
             ),
           ],
@@ -198,28 +183,14 @@ class _ReportDialogState extends State<_ReportDialog> {
           onPressed: _submitting ? null : () => Navigator.pop(context, false),
           child: const Text('Cancelar'),
         ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: candelaAmber,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(radiusPill),
-            ),
-          ),
-          onPressed: _submitting ? null : _submit,
-          child: _submitting
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-              : const Text('Enviar denuncia'),
+        CandelaButton(
+          label: 'Enviar denuncia',
+          height: 40,
+          expand: false,
+          loading: _submitting,
+          onTap: _submitting ? null : _submit,
         ),
       ],
     );
   }
 }
-

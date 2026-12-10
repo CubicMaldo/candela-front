@@ -1,5 +1,5 @@
 import 'enums.dart';
-
+import 'helpers.dart';
 
 // ─── Place ────────────────────────────────────────────────────────────────────
 class Place {
@@ -55,6 +55,13 @@ class Place {
     distance: (j['distance'] as num?)?.toDouble(),
   );
 
+  /// Time until the place goes dark if nobody else checks in; null when it is
+  /// not live.
+  Duration? get liveLeft {
+    final t = lastCheckinAt;
+    return !isActive || t == null ? null : liveLeftSince(t);
+  }
+
   Place copyWith({bool? isFollowed, int? followerCount}) => Place(
     placeId: placeId,
     name: name,
@@ -92,4 +99,3 @@ class Place {
     if (distance != null) 'distance': distance,
   };
 }
-

@@ -8,7 +8,7 @@ import 'package:candela_front/models.dart';
 import 'package:candela_front/theme.dart';
 
 void main() {
-  testWidgets('CandelaLoader renders an amber spinner', (tester) async {
+  testWidgets('CandelaLoader renders a neutral spinner', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: CandelaLoader.centered())),
     );
@@ -16,8 +16,8 @@ void main() {
     final indicator = tester.widget<CircularProgressIndicator>(
       find.byType(CircularProgressIndicator),
     );
-    expect(indicator.color, candelaAmber);
-    expect(indicator.strokeWidth, 2.5);
+    expect(indicator.color, CandelaPalette.day.t2);
+    expect(indicator.strokeWidth, 2);
   });
 
   testWidgets('CandelaLoader honours a custom size', (tester) async {
@@ -38,53 +38,52 @@ void main() {
   });
 
   group('Check-in TimerPill countdown', () {
-    testWidgets('renders remaining seconds with timer icon', (tester) async {
+    testWidgets('renders remaining seconds with mecha', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
-          home: Scaffold(
-            body: TimerPill(secondsRemaining: 90),
-          ),
+          home: Scaffold(body: TimerPill(secondsRemaining: 90)),
         ),
       );
 
-      expect(find.text('90s restantes'), findsOneWidget);
-      expect(find.byIcon(Icons.timer_outlined), findsOneWidget);
+      expect(find.text('90 s'), findsOneWidget);
+      final mecha = tester.widget<Mecha>(find.byType(Mecha));
+      expect(mecha.color, Colors.white);
     });
 
-    testWidgets('renders urgent color state when <= 15 seconds remain', (tester) async {
+    testWidgets('renders urgent color state when <= 15 seconds remain', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         const MaterialApp(
-          home: Scaffold(
-            body: TimerPill(secondsRemaining: 10),
-          ),
+          home: Scaffold(body: TimerPill(secondsRemaining: 10)),
         ),
       );
 
-      expect(find.text('10s restantes'), findsOneWidget);
-      final icon = tester.widget<Icon>(find.byIcon(Icons.timer_outlined));
-      expect(icon.color, Colors.white);
+      expect(find.text('10 s'), findsOneWidget);
+      final mecha = tester.widget<Mecha>(find.byType(Mecha));
+      expect(mecha.color, CandelaPalette.night.red);
     });
   });
 
   group('FeedPhoto expired placeholder', () {
-    testWidgets('renders expired photo placeholder when photoUrl is null', (tester) async {
+    testWidgets('renders expired photo placeholder when photoUrl is null', (
+      tester,
+    ) async {
       await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: FeedPhoto(photoUrl: null),
-          ),
-        ),
+        const MaterialApp(home: Scaffold(body: FeedPhoto(photoUrl: null))),
       );
 
       expect(find.text('Foto expirada'), findsOneWidget);
-      expect(find.byIcon(Icons.local_fire_department_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.hide_image_outlined), findsOneWidget);
     });
   });
 
   group('PlanStatusPill in Spanish', () {
-    testWidgets('displays correct Spanish labels for all PlanStatus values', (tester) async {
+    testWidgets('displays correct Spanish labels for all PlanStatus values', (
+      tester,
+    ) async {
       const expectations = {
-        PlanStatus.pending: 'Pendiente',
+        PlanStatus.pending: 'Esperando respuesta',
         PlanStatus.accepted: 'Aceptado',
         PlanStatus.completed: 'Concretado',
         PlanStatus.failed: 'No concretado',
@@ -94,9 +93,7 @@ void main() {
       for (final entry in expectations.entries) {
         await tester.pumpWidget(
           MaterialApp(
-            home: Scaffold(
-              body: PlanStatusPill(status: entry.key),
-            ),
+            home: Scaffold(body: PlanStatusPill(status: entry.key)),
           ),
         );
 

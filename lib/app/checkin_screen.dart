@@ -1,24 +1,23 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/network_providers.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
+import 'package:go_router/go_router.dart';
 import '../config.dart';
 import '../theme.dart';
 import '../models.dart';
+import '../providers/invalidation.dart';
 import 'package:candela_front/services/api/api_client.dart';
-import 'package:candela_front/services/api/auth_api.dart';
-import 'package:candela_front/services/api/users_api.dart';
-import 'package:candela_front/services/api/places_api.dart';
-import 'package:candela_front/services/api/plans_api.dart';
-import 'package:candela_front/services/api/feed_api.dart';
-import 'package:candela_front/services/api/checkin_api.dart';
-import 'package:candela_front/services/api/misc_api.dart';
 import '../services/auth_service.dart' show ApiException;
 import '../services/location_service.dart';
-import '../auth/widgets.dart' show CandelaButton;
+import '../auth/widgets.dart' show AlwaysNight;
+import 'map/map_components.dart' show PlaceRow;
 import 'plans_screen.dart' show showProposePlanSheet;
 import 'widgets.dart';
 
@@ -26,7 +25,7 @@ part 'checkin_steps.dart';
 
 /// The most important interaction in the app — a moment, not a form.
 /// Three full-screen steps: pick a place, capture a live photo, confirm.
-class CheckInScreen extends StatefulWidget {
+class CheckInScreen extends ConsumerStatefulWidget {
   /// When opened from a place screen, that place is preselected and the flow
   /// jumps straight to the camera. Falls back to the place list if location
   /// is unavailable.
@@ -34,12 +33,12 @@ class CheckInScreen extends StatefulWidget {
   const CheckInScreen({this.initialPlace, super.key});
 
   @override
-  State<CheckInScreen> createState() => _CheckInScreenState();
+  ConsumerState<CheckInScreen> createState() => _CheckInScreenState();
 }
 
 enum _Step { place, camera, confirm }
 
-class _CheckInScreenState extends State<CheckInScreen> {
+class _CheckInScreenState extends ConsumerState<CheckInScreen> {
   _Step _step = _Step.place;
   Place? _place;
   CheckInInitiation? _initiation;
@@ -47,42 +46,35 @@ class _CheckInScreenState extends State<CheckInScreen> {
   DateTime? _capturedAt;
   Position? _position;
 
-  // While resolving location for a pick we show a neutral loader instead of the
-  // place list, so the preselected (event) flow never flashes "¿Dónde estás?"
-  // on its way to the camera.
-  bool _preparing = false;
+  late bool _preparing = widget.initialPlace != null;
 
   @override
   void initState() {
     super.initState();
-    final preselected = widget.initialPlace;
-    if (preselected != null) {
-      // Render the loader from the very first frame — not the place list — so a
-      // check-in opened from a place goes straight loader → camera.
-      _preparing = true;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _pickPlace(preselected),
-      );
-    }
+    if (widget.initialPlace case final place?) _initiate(place);
   }
 
-  Future<void> _pickPlace(Place place) async {
+  void _pickPlace(Place place) {
     setState(() => _preparing = true);
+    _initiate(place);
+  }
+
+  Future<void> _initiate(Place place) async {
     final position = await LocationService.getCurrentPosition();
     if (!mounted) return;
     if (position == null) {
-      // Reveal the place list behind the dialog so the user can retry or pick
-      // another place once location is sorted out.
       setState(() => _preparing = false);
       await LocationService.showLocationDisabledDialog(context);
       return;
     }
     try {
-      final initiation = await CheckInApi.initiateCheckIn(
-        placeId: place.placeId,
-        lat: position.latitude,
-        lon: position.longitude,
-      );
+      final initiation = await ref
+          .read(checkInApiProvider)
+          .initiateCheckIn(
+            placeId: place.placeId,
+            lat: position.latitude,
+            lon: position.longitude,
+          );
       if (!mounted) return;
       setState(() {
         _place = place;

@@ -1,6 +1,5 @@
 import 'enums.dart';
 
-
 // ─── MyProfile / User (own profile — GET /api/me) ───────────────────────────
 class MyProfile {
   final String userId;
@@ -154,7 +153,6 @@ class MyProfile {
 
 typedef User = MyProfile;
 
-
 // ─── PublicProfile (GET /api/users/:username) ────────────────────────────────
 class PublicProfile {
   final String userId;
@@ -189,7 +187,6 @@ class PublicProfile {
   );
 }
 
-
 // ─── User search (GET /api/users?q=) ─────────────────────────────────────────
 class UserSearchResult {
   final String userId;
@@ -211,4 +208,3 @@ class UserSearchResult {
     isFriend: j['is_friend'] == true,
   );
 }
-

@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
-import '../../config.dart';
-import '../../models.dart';
+
+import 'package:dio/dio.dart';
+
 import '../auth_service.dart';
 
 class SessionExpiredException implements Exception {
@@ -10,192 +10,209 @@ class SessionExpiredException implements Exception {
   String toString() => 'Session expired';
 }
 
-class ApiClient {
-  
-  static const String baseUrl = apiBaseUrl;
+const _accountGone = ApiException(
+  message: 'Tu cuenta ha sido eliminada.',
+  statusCode: 401,
+);
 
-  /// HTTP client used for every request. Overridable in tests with a mock
-  /// (e.g. `http.testing.MockClient`).
-  static http.Client client = http.Client();
+Object? _decode(Object? data) {
+  if (data is! String) return data;
+  if (data.isEmpty) return null;
+  try {
+    return jsonDecode(data);
+  } on FormatException {
+    return data;
+  }
+}
 
-  /// Set by the app shell so the API layer can trigger a logout/navigation
-  /// without holding a `BuildContext` (e.g. on a 401 or a missing account).
-  static void Function()? onSessionExpired;
+String? _serverError(Object? data) {
+  final decoded = _decode(data);
+  return decoded is Map ? decoded['error'] as String? : null;
+}
 
-  
-  static Future<Map<String, String>> _headers({bool auth = true}) async {
-    final headers = {'Content-Type': 'application/json'};
-    if (auth) {
-      final token = await TokenStorage.get();
-      if (token == null || token.isEmpty) {
-        onSessionExpired?.call();
-        throw const SessionExpiredException();
-      }
-      headers['Authorization'] = 'Bearer $token';
+ApiException apiExceptionFor(int statusCode, Object? data) => ApiException(
+  message:
+      _serverError(data) ??
+      switch (statusCode) {
+        401 => 'Correo o contraseña incorrectos.',
+        403 =>
+          'Tu cuenta está suspendida. Escríbenos si crees que es un error.',
+        404 => 'Usuario no encontrado.',
+        422 =>
+          'No fue posible completar la solicitud. Verifica los datos ingresados.',
+        _ => 'Algo salió mal. Inténtalo de nuevo en un momento.',
+      },
+  statusCode: statusCode,
+);
+
+/// Attaches the access token and recovers from expired ones.
+///
+/// Being a [QueuedInterceptor], concurrent 401s are handled one at a time: the
+/// first rotates the refresh token and the rest see the new access token in
+/// storage and retry with it, so a single refresh token is spent. Retries and
+/// refreshes go through an interceptor-free [Dio]; a retry routed back through
+/// this queue would wait on the handler that issued it.
+class AuthInterceptor extends QueuedInterceptor {
+  AuthInterceptor(this._dio, this._storage, this._onSessionExpired);
+
+  final Dio _dio;
+  final TokenStorage _storage;
+  final Future<void> Function() _onSessionExpired;
+
+  static bool _authed(RequestOptions o) => o.extra['auth'] != false;
+
+  Dio _bare() => Dio(_dio.options)..httpClientAdapter = _dio.httpClientAdapter;
+
+  @override
+  Future<void> onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
+    if (!_authed(options)) return handler.next(options);
+    final token = await _storage.get();
+    if (token == null || token.isEmpty) {
+      await _endSession();
+      return handler.reject(_fail(options, const SessionExpiredException()));
     }
-    return headers;
+    options.headers['Authorization'] = 'Bearer $token';
+    handler.next(options);
   }
 
-  /// In-flight refresh, shared by every request that hits a 401 at the same
-  /// time. Without it, a screen firing three parallel calls would spend three
-  /// refresh tokens; the server rotates on use, so the last two would fail and
-  /// log the user out mid-session.
-  static Future<bool>? _refreshInFlight;
-
-  /// Exchanges the stored refresh token for a new session. Returns false when
-  /// the refresh token is missing or rejected — the caller must then treat the
-  /// session as over.
-  static Future<bool> _refreshSession() {
-    return _refreshInFlight ??= () async {
-      try {
-        final refreshToken = await TokenStorage.getRefresh();
-        if (refreshToken == null || refreshToken.isEmpty) return false;
-
-        final res = await client
-            .post(
-              Uri.parse('$baseUrl/api/auth/refresh'),
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode({'refresh_token': refreshToken}),
-            )
-            .timeout(apiTimeout);
-
-        if (res.statusCode < 200 || res.statusCode >= 300) return false;
-
-        await TokenStorage.saveSession(
-          AuthResult.fromJson(asMap(jsonDecode(res.body))),
-        );
-        return true;
-      } catch (_) {
-        // A network failure is not proof the session is gone, but the request
-        // that triggered this cannot proceed either. Reporting false ends this
-        // attempt; the next one retries the refresh from scratch.
-        return false;
-      } finally {
-        _refreshInFlight = null;
-      }
-    }();
-  }
-
-  /// Sanitizes MinIO presigned URLs for local testing / Android emulator
-  /// (mapping localhost:9000 or minio:9000 to 10.0.2.2:9000 per FRONTEND_GUIDE.md §3 & §12).
-  static String sanitizeUploadUrl(String url) {
-    var sanitized = url;
-    if (sanitized.contains('localhost:9000')) {
-      sanitized = sanitized.replaceAll('localhost:9000', '10.0.2.2:9000');
+  @override
+  Future<void> onError(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
+    final options = err.requestOptions;
+    if (err.response?.statusCode != 401 ||
+        !_authed(options) ||
+        options.extra['_retried'] == true) {
+      return handler.next(err);
     }
-    if (sanitized.contains('minio:9000')) {
-      sanitized = sanitized.replaceAll('minio:9000', '10.0.2.2:9000');
-    }
-    return sanitized;
-  }
-
-  static Future<dynamic> _handle(http.Response res, {bool auth = true}) async {
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      return res.body.isEmpty ? null : jsonDecode(res.body);
-    }
-    final body = _tryDecode(res.body);
-    final errorStr = body?['error'] as String? ?? '';
-
-    // A 401 that survived the refresh-and-retry in _send means the session is
-    // genuinely over. A 401 on an unauthenticated endpoint (e.g. login with
-    // wrong credentials) is just a regular API error to surface.
-    if (res.statusCode == 401 && auth) {
-      await TokenStorage.clear();
-      onSessionExpired?.call();
-      if (errorStr.contains('account no longer active')) {
-        throw const ApiException(
-          message: 'Tu cuenta ha sido eliminada.',
-          statusCode: 401,
-        );
-      }
-      throw const SessionExpiredException();
+    if (_isAccountGone(err.response?.data)) {
+      return handler.reject(await _sessionOver(options, err.response?.data));
     }
 
-    final msg =
-        (body?['error'] as String?) ??
-        (res.statusCode == 401
-            ? 'Correo o contraseña incorrectos.'
-            : res.statusCode == 403
-            ? 'Tu cuenta está suspendida. Escríbenos si crees que es un error.'
-            : res.statusCode == 404
-            ? 'Usuario no encontrado.'
-            : res.statusCode == 422
-            ? 'No fue posible completar la solicitud. Verifica los datos ingresados.'
-            : 'Algo salió mal. Inténtalo de nuevo en un momento.');
-    throw ApiException(message: msg, statusCode: res.statusCode);
-  }
+    final current = await _storage.get();
+    final rotatedMeanwhile =
+        current != null &&
+        current.isNotEmpty &&
+        options.headers['Authorization'] != 'Bearer $current';
+    final token = rotatedMeanwhile ? current : await _refresh();
+    if (token == null) {
+      return handler.reject(await _sessionOver(options, null));
+    }
 
-  static Map<String, dynamic>? _tryDecode(String body) {
     try {
-      return jsonDecode(body) as Map<String, dynamic>;
+      handler.resolve(
+        await _bare().fetch<Object?>(
+          options.copyWith(
+            headers: {...options.headers, 'Authorization': 'Bearer $token'},
+            extra: {...options.extra, '_retried': true},
+          ),
+        ),
+      );
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 401) {
+        return handler.reject(await _sessionOver(options, e.response?.data));
+      }
+      handler.next(e);
+    }
+  }
+
+  Future<String?> _refresh() async {
+    final refreshToken = await _storage.getRefresh();
+    if (refreshToken == null || refreshToken.isEmpty) return null;
+    try {
+      final res = await _bare().post<Object?>(
+        '/api/auth/refresh',
+        data: {'refresh_token': refreshToken},
+      );
+      final session = AuthResult.fromJson(ApiClient.asMap(_decode(res.data)));
+      await _storage.saveSession(session);
+      return session.token;
     } catch (_) {
       return null;
     }
   }
 
-  /// Runs an authenticated request, refreshing the access token once if the
-  /// server rejects it.
-  static Future<dynamic> _send(
-    Future<http.Response> Function(Map<String, String> headers) request, {
-    bool auth = true,
-  }) async {
-    var res = await request(await _headers(auth: auth)).timeout(apiTimeout);
+  static bool _isAccountGone(Object? data) =>
+      _serverError(data)?.contains('account no longer active') ?? false;
 
-    if (res.statusCode == 401 && auth) {
-      final body = _tryDecode(res.body);
-      final errorStr = body?['error'] as String? ?? '';
-      // If the account was deleted, do not attempt to refresh with revoked tokens
-      if (errorStr.contains('account no longer active')) {
-        await TokenStorage.clear();
-        onSessionExpired?.call();
-        throw const ApiException(
-          message: 'Tu cuenta ha sido eliminada.',
-          statusCode: 401,
-        );
-      }
-
-      if (await _refreshSession()) {
-        res = await request(await _headers(auth: auth)).timeout(apiTimeout);
-      }
-    }
-
-    return _handle(res, auth: auth);
+  Future<DioException> _sessionOver(
+    RequestOptions options,
+    Object? data,
+  ) async {
+    await _endSession();
+    return _fail(
+      options,
+      _isAccountGone(data) ? _accountGone : const SessionExpiredException(),
+    );
   }
 
-  static Future<dynamic> get(String path, {bool auth = true}) => _send(
-    (headers) => client.get(Uri.parse('$baseUrl$path'), headers: headers),
-    auth: auth,
-  );
+  Future<void> _endSession() async {
+    await _storage.clear();
+    await _onSessionExpired();
+  }
 
-  static Future<dynamic> post(
+  static DioException _fail(RequestOptions options, Object error) =>
+      DioException(requestOptions: options, error: error);
+}
+
+class ApiClient {
+  const ApiClient(this._dio);
+
+  final Dio _dio;
+
+  /// Rewrites MinIO presigned URLs so the Android emulator can reach them
+  /// (localhost:9000 / minio:9000 → 10.0.2.2:9000).
+  static String sanitizeUploadUrl(String url) => url
+      .replaceAll('localhost:9000', '10.0.2.2:9000')
+      .replaceAll('minio:9000', '10.0.2.2:9000');
+
+  Future<dynamic> get(
+    String path, {
+    bool auth = true,
+    CancelToken? cancelToken,
+  }) => _send('GET', path, auth: auth, cancelToken: cancelToken);
+
+  Future<dynamic> post(
     String path, [
     Map<String, dynamic>? data,
     bool auth = true,
-  ]) => _send(
-    (headers) => client.post(
-      Uri.parse('$baseUrl$path'),
-      headers: headers,
-      body: data == null ? null : jsonEncode(data),
-    ),
-    auth: auth,
-  );
+  ]) => _send('POST', path, data: data, auth: auth);
 
-  static Future<dynamic> patch(String path, [Map<String, dynamic>? data]) =>
-      _send(
-        (headers) => client.patch(
-          Uri.parse('$baseUrl$path'),
-          headers: headers,
-          body: data == null ? null : jsonEncode(data),
-        ),
+  Future<dynamic> patch(String path, [Map<String, dynamic>? data]) =>
+      _send('PATCH', path, data: data);
+
+  Future<dynamic> delete(String path) => _send('DELETE', path);
+
+  Future<dynamic> _send(
+    String method,
+    String path, {
+    Object? data,
+    bool auth = true,
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      final res = await _dio.request<Object?>(
+        path,
+        data: data,
+        cancelToken: cancelToken,
+        options: Options(method: method, extra: {'auth': auth}),
       );
-
-  static Future<dynamic> delete(String path) => _send(
-    (headers) => client.delete(Uri.parse('$baseUrl$path'), headers: headers),
-  );
+      return _decode(res.data);
+    } on DioException catch (e) {
+      final error = e.error;
+      if (error is ApiException) throw error;
+      if (error is SessionExpiredException) throw error;
+      if (e.type == DioExceptionType.cancel) rethrow;
+      throw apiExceptionFor(e.response?.statusCode ?? 0, e.response?.data);
+    }
+  }
 
   static Map<String, dynamic> asMap(dynamic j) =>
       (j as Map).cast<String, dynamic>();
 
-  
   static int intOf(Object? v) => (v as num?)?.toInt() ?? 0;
 }

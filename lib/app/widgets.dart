@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -5,22 +7,13 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import '../theme.dart';
 import '../models.dart';
 
-// ─── Shared loading spinner ───────────────────────────────────────────────────
-/// The single amber spinner used across the app. Use [CandelaLoader.centered]
-/// to drop it into the middle of a screen or sheet.
 class CandelaLoader extends StatelessWidget {
-  const CandelaLoader({
-    super.key,
-    this.size,
-    this.color,
-    this.strokeWidth = 2.5,
-  });
+  const CandelaLoader({super.key, this.size, this.color, this.strokeWidth = 2});
 
-  /// A loader centered with comfortable padding — the common full-area case.
   const CandelaLoader.centered({super.key})
     : size = null,
       color = null,
-      strokeWidth = 2.5;
+      strokeWidth = 2;
 
   final double? size;
   final Color? color;
@@ -29,7 +22,7 @@ class CandelaLoader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final indicator = CircularProgressIndicator(
-      color: color ?? candelaAmber,
+      color: color ?? context.palette.t2,
       strokeWidth: strokeWidth,
     );
     final sized = size == null
@@ -41,9 +34,6 @@ class CandelaLoader extends StatelessWidget {
   }
 }
 
-// ─── Skeleton loading placeholders ────────────────────────────────────────────
-/// Wraps skeleton placeholders with a subtle pulsing animation. Build the
-/// child out of [SkeletonBox]es that mirror the target layout.
 class Skeleton extends StatefulWidget {
   final Widget child;
   const Skeleton({required this.child, super.key});
@@ -77,7 +67,6 @@ class _SkeletonState extends State<Skeleton>
   }
 }
 
-/// A single grey block used to compose [Skeleton] layouts.
 class SkeletonBox extends StatelessWidget {
   final double? width;
   final double height;
@@ -86,21 +75,18 @@ class SkeletonBox extends StatelessWidget {
   const SkeletonBox({
     this.width,
     this.height = 14,
-    this.radius = radiusMedium,
+    this.radius = radiusSmall,
     this.circle = false,
     super.key,
   });
 
   @override
   Widget build(BuildContext context) {
-    final base = Theme.of(
-      context,
-    ).colorScheme.onSurface.withValues(alpha: 0.10);
     return Container(
       width: circle ? height : width,
       height: height,
       decoration: BoxDecoration(
-        color: base,
+        color: context.palette.s2,
         shape: circle ? BoxShape.circle : BoxShape.rectangle,
         borderRadius: circle ? null : BorderRadius.circular(radius),
       ),
@@ -108,7 +94,6 @@ class SkeletonBox extends StatelessWidget {
   }
 }
 
-/// Skeleton for a list of cards (plans, friends, nearby places).
 class ListSkeleton extends StatelessWidget {
   final int items;
   const ListSkeleton({this.items = 5, super.key});
@@ -125,21 +110,17 @@ class ListSkeleton extends StatelessWidget {
         ),
         physics: const NeverScrollableScrollPhysics(),
         itemCount: items,
-        separatorBuilder: (_, _) => const SizedBox(height: spacingCardGap),
-        itemBuilder: (_, _) => Container(
-          padding: const EdgeInsets.all(spacingCard),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: BorderRadius.circular(radiusCard),
-          ),
+        separatorBuilder: (_, _) => const Hairline(),
+        itemBuilder: (_, _) => const Padding(
+          padding: EdgeInsets.symmetric(vertical: 14),
           child: Row(
             children: [
-              const SkeletonBox(height: 44, circle: true),
-              const SizedBox(width: 12),
+              SkeletonBox(height: 32, circle: true),
+              SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
+                  children: [
                     SkeletonBox(width: 140),
                     SizedBox(height: 8),
                     SkeletonBox(width: 90, height: 11),
@@ -154,7 +135,6 @@ class ListSkeleton extends StatelessWidget {
   }
 }
 
-/// Skeleton for the full-width photo feed.
 class FeedSkeleton extends StatelessWidget {
   const FeedSkeleton({super.key});
 
@@ -166,10 +146,10 @@ class FeedSkeleton extends StatelessWidget {
         padding: EdgeInsets.zero,
         children: List.generate(
           3,
-          (_) => Padding(
-            padding: const EdgeInsets.only(bottom: 2),
+          (_) => const Padding(
+            padding: EdgeInsets.only(bottom: 2),
             child: AspectRatio(
-              aspectRatio: 4 / 3,
+              aspectRatio: 1 / 1.2,
               child: SkeletonBox(
                 height: double.infinity,
                 radius: 0,
@@ -183,39 +163,445 @@ class FeedSkeleton extends StatelessWidget {
   }
 }
 
-// ─── Deterministic avatar colour from a username ──────────────────────────────
-const _avatarPalette = [
-  Color(0xFFF2B705),
-  Color(0xFFE86A5C),
-  Color(0xFF5C9CE8),
-  Color(0xFF7FB069),
-  Color(0xFFB07FD0),
-  Color(0xFF53B6A8),
-];
+/// La mecha: a ring that burns down. [left] is the remaining fraction (0–1);
+/// the lit arc starts at 12 o'clock and runs clockwise, the spent part stays
+/// as a faint track.
+class Mecha extends StatelessWidget {
+  final double left;
+  final double size;
+  final double strokeWidth;
+  final Color? color;
+  final bool track;
+  final bool core;
 
-Color avatarColor(String seed) {
-  if (seed.isEmpty) return _avatarPalette.first;
-  final code = seed.codeUnits.fold<int>(0, (a, b) => a + b);
-  return _avatarPalette[code % _avatarPalette.length];
+  const Mecha({
+    required this.left,
+    this.size = 16,
+    this.strokeWidth = 1.5,
+    this.color,
+    this.track = true,
+    this.core = false,
+    super.key,
+  });
+
+  /// Fraction of [total] still left in [remaining], for countdowns.
+  static double fraction(Duration remaining, Duration total) =>
+      total.inSeconds <= 0
+      ? 0
+      : (remaining.inSeconds / total.inSeconds).clamp(0.0, 1.0);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return SizedBox.square(
+      dimension: size,
+      child: CustomPaint(
+        painter: _MechaPainter(
+          left: left.clamp(0.001, 0.999),
+          color: color ?? p.ink,
+          track: track ? p.line2 : null,
+          strokeWidth: strokeWidth,
+          core: core,
+        ),
+      ),
+    );
+  }
 }
 
-// ─── Circular initials avatar ─────────────────────────────────────────────────
-class UserAvatar extends StatelessWidget {
-  final String username;
-  final double size;
-  final String? imageUrl;
-  final bool ring;
+class _MechaPainter extends CustomPainter {
+  final double left;
+  final Color color;
+  final Color? track;
+  final double strokeWidth;
+  final bool core;
 
-  const UserAvatar({
-    required this.username,
-    this.size = 44,
-    this.imageUrl,
-    this.ring = false,
+  const _MechaPainter({
+    required this.left,
+    required this.color,
+    required this.track,
+    required this.strokeWidth,
+    required this.core,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.width / 2 - strokeWidth / 2;
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+    if (track != null) canvas.drawCircle(c, r, stroke..color = track!);
+    canvas.drawArc(
+      Rect.fromCircle(center: c, radius: r),
+      -math.pi / 2,
+      2 * math.pi * left,
+      false,
+      stroke
+        ..color = color
+        ..strokeCap = StrokeCap.round,
+    );
+    if (core) canvas.drawCircle(c, size.width * .17, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_MechaPainter old) =>
+      old.left != left ||
+      old.color != color ||
+      old.track != track ||
+      old.strokeWidth != strokeWidth ||
+      old.core != core;
+}
+
+/// The Candela symbol: a C of wick, open to the right, with the live ember on
+/// its upper tip.
+class BrandMark extends StatelessWidget {
+  final double size;
+  final Color? color;
+  final Color? point;
+  const BrandMark({this.size = 24, this.color, this.point, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return SizedBox.square(
+      dimension: size,
+      child: CustomPaint(
+        painter: _BrandMarkPainter(color ?? p.t1, point ?? p.ember),
+      ),
+    );
+  }
+}
+
+class _BrandMarkPainter extends CustomPainter {
+  final Color color;
+  final Color point;
+  const _BrandMarkPainter(this.color, this.point);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    final sw = s * .17;
+    final r = s / 2 - sw / 2 - s * .02;
+    final c = size.center(Offset.zero);
+    const gap = 38 * math.pi / 180;
+    canvas.drawArc(
+      Rect.fromCircle(center: c, radius: r),
+      -gap,
+      -(2 * math.pi - 2 * gap),
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = sw
+        ..strokeCap = StrokeCap.round
+        ..color = color,
+    );
+    final tip = c + Offset(r * math.cos(-gap), r * math.sin(-gap));
+    canvas.drawCircle(tip, sw * .75, Paint()..color = point);
+  }
+
+  @override
+  bool shouldRepaint(_BrandMarkPainter old) =>
+      old.color != color || old.point != point;
+}
+
+/// "Candela" wordmark with the symbol before it.
+class Wordmark extends StatelessWidget {
+  final double size;
+  const Wordmark({this.size = 56, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        BrandMark(size: size * .54),
+        SizedBox(width: size * .18),
+        Text(
+          'Candela',
+          style: candelaType(
+            size: size,
+            weight: FontWeight.w500,
+            color: p.t1,
+            width: 86,
+            letterSpacing: -size * .03,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+enum ButtonKind { primary, checkIn, secondary, quiet }
+
+class CandelaButton extends StatelessWidget {
+  final String label;
+  final VoidCallback? onTap;
+  final ButtonKind kind;
+  final IconData? icon;
+  final double height;
+  final bool expand;
+  final bool loading;
+
+  const CandelaButton({
+    required this.label,
+    required this.onTap,
+    this.kind = ButtonKind.primary,
+    this.icon,
+    this.height = 52,
+    this.expand = true,
+    this.loading = false,
     super.key,
   });
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final (Color? bg, Color fg, Color? border) = switch (kind) {
+      ButtonKind.primary => (p.primary, p.onPrimary, null),
+      ButtonKind.checkIn => (p.cta, p.onCta, null),
+      ButtonKind.secondary => (null, p.t1, p.line2),
+      ButtonKind.quiet => (null, p.t2, null),
+    };
+    final radius = BorderRadius.circular(
+      height >= 48 ? radiusButton : radiusSmall,
+    );
+    final lead = kind == ButtonKind.checkIn
+        ? BrandMark(size: 18, color: fg, point: p.ctaPoint)
+        : icon == null
+        ? null
+        : Icon(icon, size: 18, color: fg);
+    final content = loading
+        ? SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (lead != null) ...[
+                lead,
+                SizedBox(width: kind == ButtonKind.checkIn ? 10 : 8),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: candelaType(
+                    size: 15,
+                    weight: FontWeight.w500,
+                    color: fg,
+                  ),
+                ),
+              ),
+            ],
+          );
+    return Opacity(
+      opacity: onTap == null && !loading ? .4 : 1,
+      child: Material(
+        color: bg ?? Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: border == null ? BorderSide.none : BorderSide(color: border),
+        ),
+        child: InkWell(
+          borderRadius: radius,
+          onTap: loading ? null : onTap,
+          child: SizedBox(
+            height: height,
+            width: expand ? double.infinity : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Center(widthFactor: 1, child: content),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Round icon button on a surface with a hairline (header actions, map
+/// controls, back).
+class CircleIconButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback? onTap;
+  final double size;
+  final String? tooltip;
+  const CircleIconButton({
+    required this.icon,
+    required this.onTap,
+    this.size = 40,
+    this.tooltip,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: math.max(size, 48),
+          height: math.max(size, 48),
+          child: Center(
+            child: Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                color: p.s1,
+                shape: BoxShape.circle,
+                border: Border.all(color: p.line),
+              ),
+              child: Icon(icon, size: 20, color: p.t1),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class CandelaBackButton extends StatelessWidget {
+  final VoidCallback? onTap;
+  const CandelaBackButton({this.onTap, super.key});
+
+  @override
+  Widget build(BuildContext context) => CircleIconButton(
+    icon: Icons.chevron_left_rounded,
+    tooltip: 'Volver',
+    onTap: onTap ?? () => Navigator.maybePop(context),
+  );
+}
+
+class Segmented<T> extends StatelessWidget {
+  final List<(T, String)> options;
+  final T selected;
+  final ValueChanged<T> onChanged;
+  const Segmented({
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: p.dark ? p.s1 : p.s2,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Row(
+        children: [
+          for (final (value, label) in options)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: value == selected,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (value == selected) return;
+                    HapticFeedback.selectionClick();
+                    onChanged(value);
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: value == selected ? (p.dark ? p.s2 : p.s1) : null,
+                      borderRadius: BorderRadius.circular(8),
+                      boxShadow: value == selected ? p.liftSoft : null,
+                    ),
+                    child: Text(
+                      label,
+                      style: candelaType(
+                        size: 13,
+                        weight: value == selected
+                            ? FontWeight.w500
+                            : FontWeight.w400,
+                        color: value == selected ? p.t1 : p.t2,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class Hairline extends StatelessWidget {
+  final double inset;
+  const Hairline({this.inset = 0, super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(left: inset),
+    child: Container(height: 1, color: context.palette.line),
+  );
+}
+
+/// Grouped panel: rows on a surface, separated by hairlines.
+class Panel extends StatelessWidget {
+  final List<Widget> children;
+  final double inset;
+  const Panel({required this.children, this.inset = 0, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: p.s1,
+        borderRadius: BorderRadius.circular(14),
+        border: p.dark ? Border.all(color: p.line) : null,
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) Hairline(inset: inset),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Neutral monogram; a photo replaces it when the user has one.
+class UserAvatar extends StatelessWidget {
+  final String username;
+  final double size;
+  final String? imageUrl;
+  final bool ring;
+  final Color? ringColor;
+
+  const UserAvatar({
+    required this.username,
+    this.size = 32,
+    this.imageUrl,
+    this.ring = false,
+    this.ringColor,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
     final initial = username.isNotEmpty
         ? username.characters.first.toUpperCase()
         : '?';
@@ -224,15 +610,13 @@ class UserAvatar extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: avatarColor(username),
-        border: ring
-            ? Border.all(
-                color: Theme.of(context).scaffoldBackgroundColor,
-                width: 2.5,
-              )
-            : null,
+        color: p.s2,
+        border: ring ? Border.all(color: ringColor ?? p.bg, width: 2) : null,
         image: imageUrl != null
-            ? DecorationImage(image: CachedNetworkImageProvider(imageUrl!), fit: BoxFit.cover)
+            ? DecorationImage(
+                image: CachedNetworkImageProvider(imageUrl!),
+                fit: BoxFit.cover,
+              )
             : null,
       ),
       alignment: Alignment.center,
@@ -240,17 +624,52 @@ class UserAvatar extends StatelessWidget {
           ? null
           : Text(
               initial,
-              style: jakartaSans(
-                size: size * 0.40,
-                weight: FontWeight.w800,
-                color: Colors.white,
+              style: candelaType(
+                size: math.max(11, (size * .42).roundToDouble()),
+                weight: FontWeight.w500,
+                color: p.t1,
               ),
             ),
     );
   }
 }
 
-// ─── Badge level pill ─────────────────────────────────────────────────────────
+class AvatarStack extends StatelessWidget {
+  final List<String> usernames;
+  final double size;
+  final Color? ringColor;
+  const AvatarStack({
+    required this.usernames,
+    this.size = 28,
+    this.ringColor,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (usernames.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      width: size + (usernames.length - 1) * (size - 8),
+      height: size,
+      child: Stack(
+        children: [
+          for (var i = 0; i < usernames.length; i++)
+            Positioned(
+              left: i * (size - 8),
+              child: UserAvatar(
+                username: usernames[i],
+                size: size,
+                ring: true,
+                ringColor: ringColor,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Badge level as metadata text ("Callejero, nivel 2 de 5"). No pill.
 class BadgeChip extends StatelessWidget {
   final BadgeLevel badge;
   final bool compact;
@@ -259,75 +678,37 @@ class BadgeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 8 : 10,
-        vertical: compact ? 3 : 5,
-      ),
-      decoration: BoxDecoration(
-        color: candelaAmber.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: compact ? 6 : 7,
-            height: compact ? 6 : 7,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: candelaAmber,
-            ),
-          ),
-          SizedBox(width: compact ? 5 : 6),
-          Text(
-            badge.label,
-            style: jakartaSans(
-              size: compact ? 11 : 12.5,
-              weight: FontWeight.w700,
-              color: candelaAmber,
-            ),
-          ),
-        ],
-      ),
+    return Text(
+      compact
+          ? badge.label
+          : '${badge.label}, nivel ${badge.index + 1} de ${BadgeLevel.values.length}',
+      style: candelaType(size: 13, color: context.palette.t2),
     );
   }
 }
 
-// ─── Card container ───────────────────────────────────────────────────────────
+/// Card for objects only (a plan, a photo). Lists use rows and hairlines.
 class AppCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
   const AppCard({
     required this.child,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.all(spacingCard),
     this.onTap,
     super.key,
   });
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final p = context.palette;
     final card = Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: scheme.surface,
+        color: p.s1,
         borderRadius: BorderRadius.circular(radiusCard),
-        border: Border.all(
-          color: scheme.onSurface.withValues(alpha: isDark ? 0.08 : 0.11),
-          width: 1,
-        ),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.03),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+        border: p.dark ? Border.all(color: p.line) : null,
+        boxShadow: p.liftSoft,
       ),
       child: child,
     );
@@ -336,71 +717,74 @@ class AppCard extends StatelessWidget {
   }
 }
 
-// ─── Screen title header ──────────────────────────────────────────────────────
-/// iOS-style large-title header: optional back chevron, a big bold title (and
-/// optional subtitle), and an optional trailing action. `padded` wraps it with
-/// the standard screen margins so callers can drop it straight into a column.
+/// Screen title: 34 px display (or 28 px when [large] is false), optional back
+/// button on its own row above, optional trailing action.
 class ScreenHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
   final Widget? trailing;
   final bool showBack;
   final bool padded;
+  final bool large;
   const ScreenHeader({
     required this.title,
     this.subtitle,
     this.trailing,
     this.showBack = false,
     this.padded = true,
+    this.large = true,
     super.key,
   });
 
   @override
   Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    final row = Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    final p = context.palette;
+    final column = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (showBack) ...[const CandelaBackButton(), const SizedBox(width: 12)],
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: jakartaSans(
-                  size: 28,
-                  weight: FontWeight.w800,
-                  letterSpacing: -0.03 * 28,
-                  color: onSurface,
-                ),
-              ),
-              if (subtitle != null) ...[
-                const SizedBox(height: 3),
-                Text(
-                  subtitle!,
-                  style: jakartaSans(
-                    size: 14,
-                    weight: FontWeight.w500,
-                    color: secondaryOn(context),
-                  ),
-                ),
-              ],
-            ],
+        if (showBack) ...[
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: CandelaBackButton(),
           ),
+          const SizedBox(height: 12),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: large
+                        ? displayType(p.t1)
+                        : candelaType(
+                            size: 28,
+                            weight: FontWeight.w500,
+                            color: p.t1,
+                          ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 4),
+                    Text(subtitle!, style: candelaType(size: 13, color: p.t2)),
+                  ],
+                ],
+              ),
+            ),
+            ?trailing,
+          ],
         ),
-        ?trailing,
       ],
     );
-    if (!padded) return row;
+    if (!padded) return column;
     return Padding(
       padding: const EdgeInsets.fromLTRB(spacingScreen, 8, spacingScreen, 8),
-      child: row,
+      child: column,
     );
   }
 }
 
-// ─── Empty / error states ─────────────────────────────────────────────────────
 class EmptyState extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -416,42 +800,32 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final muted = scheme.onSurface.withValues(alpha: 0.5);
+    final p = context.palette;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(40),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: scheme.onSurface.withValues(alpha: 0.06),
-              ),
-              child: Icon(icon, size: 32, color: muted),
-            ),
-            const SizedBox(height: 18),
+            Icon(icon, size: 28, color: p.t3),
+            const SizedBox(height: 16),
             Text(
               title,
-              style: jakartaSans(
-                size: 18,
-                weight: FontWeight.w700,
-                color: scheme.onSurface,
+              style: candelaType(
+                size: 17,
+                weight: FontWeight.w500,
+                color: p.t1,
               ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 6),
-            Text(
-              message,
-              style: jakartaSans(
-                size: 14,
-                weight: FontWeight.w500,
-                color: muted,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 260),
+              child: Text(
+                message,
+                style: candelaType(size: 15, color: p.t2),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
             ),
             if (action != null) ...[const SizedBox(height: 20), action!],
           ],
@@ -461,7 +835,6 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-// ─── Async loader: FutureBuilder with loading / error / data ──────────────────
 String _friendlyErrorMessage(dynamic error) {
   if (error == null) return 'Ha ocurrido un error inesperado.';
   final errStr = error.toString().toLowerCase();
@@ -499,15 +872,8 @@ class AsyncView<T> extends StatelessWidget {
   final Future<T> future;
   final Widget Function(T data) builder;
   final String errorTitle;
-
-  /// Optional placeholder shown while loading (e.g. a skeleton). Defaults to
-  /// the shared amber spinner.
   final Widget? loading;
-
-  /// Optional callback to retry the operation when an error occurs.
   final VoidCallback? onRetry;
-
-  /// Label for the retry button.
   final String retryLabel;
 
   const AsyncView({
@@ -530,13 +896,16 @@ class AsyncView<T> extends StatelessWidget {
         }
         if (snap.hasError) {
           return EmptyState(
-            icon: Icons.cloud_off_rounded,
+            icon: Icons.cloud_off_outlined,
             title: errorTitle,
             message: _friendlyErrorMessage(snap.error),
             action: onRetry != null
-                ? PillButton(
+                ? CandelaButton(
                     label: retryLabel,
                     icon: Icons.refresh_rounded,
+                    kind: ButtonKind.secondary,
+                    height: 40,
+                    expand: false,
                     onTap: () {
                       HapticFeedback.lightImpact();
                       onRetry!();
@@ -551,65 +920,9 @@ class AsyncView<T> extends StatelessWidget {
   }
 }
 
-// ─── Small pill button (secondary action) ─────────────────────────────────────
-class PillButton extends StatelessWidget {
-  final String label;
-  final VoidCallback? onTap;
-  final Color color;
-  final bool filled;
-  final IconData? icon;
-
-  const PillButton({
-    required this.label,
-    this.onTap,
-    this.color = candelaAmber,
-    this.filled = true,
-    this.icon,
-    super.key,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-        decoration: BoxDecoration(
-          color: filled ? color : Colors.transparent,
-          borderRadius: BorderRadius.circular(999),
-          border: filled
-              ? null
-              : Border.all(color: onSurface.withValues(alpha: 0.2), width: 1.5),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 16, color: filled ? Colors.white : onSurface),
-              const SizedBox(width: 5),
-            ],
-            Text(
-              label,
-              style: jakartaSans(
-                size: 13.5,
-                weight: FontWeight.w700,
-                color: filled ? Colors.white : onSurface,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Open plan card ───────────────────────────────────────────────────────────
-/// Card for an open plan the user can join — shared by the map's plan sheet
-/// and the Plans tab's "Cerca" list. When [showPlace] is true the place name
-/// leads the card (list context); otherwise the creator does (the sheet is
-/// already scoped to one place). The user's own plans show a "Tuyo" pill
-/// instead of the join button — the API rejects joining your own plan.
+/// An open plan the user can join, shared by the map's plan sheet and the
+/// Plans tab's "Cerca" list. The user's own plans show "Tuyo" instead of the
+/// join button, since the API rejects joining your own plan.
 class OpenPlanCard extends StatelessWidget {
   final OpenPlan plan;
   final VoidCallback onJoin;
@@ -628,7 +941,7 @@ class OpenPlanCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final p = context.palette;
     final title = plan.isMine
         ? 'Tu plan'
         : showPlace
@@ -647,53 +960,47 @@ class OpenPlanCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: textTheme.bodyLarge),
+                Text(
+                  title,
+                  style: candelaType(
+                    size: 17,
+                    weight: FontWeight.w500,
+                    color: p.t1,
+                  ),
+                ),
                 const SizedBox(height: 3),
                 Text(
                   details,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: secondaryOn(context),
-                  ),
+                  style: candelaType(size: 13, color: p.t2, tabular: true),
                 ),
                 if (plan.message.isNotEmpty) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 12),
                   Text(
                     plan.message,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall,
+                    style: candelaType(size: 15, color: p.t1),
                   ),
                 ],
               ],
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           if (plan.isMine)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: candelaAmber.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(radiusPill),
-              ),
-              child: Text(
-                'Tuyo',
-                style: textTheme.bodySmall?.copyWith(
-                  color: candelaAmber,
-                  fontWeight: FontWeight.w700,
-                ),
+            Text(
+              'Tuyo',
+              style: candelaType(
+                size: 13,
+                weight: FontWeight.w500,
+                color: p.t3,
               ),
             )
           else
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: candelaAmber,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(radiusPill),
-                ),
-              ),
-              onPressed: onJoin,
-              child: const Text('Unirme'),
+            CandelaButton(
+              label: 'Unirme',
+              onTap: onJoin,
+              height: 40,
+              expand: false,
             ),
         ],
       ),
@@ -701,97 +1008,12 @@ class OpenPlanCard extends StatelessWidget {
   }
 }
 
-// ─── Toast helper ─────────────────────────────────────────────────────────────
 void showToast(BuildContext context, String message) {
   ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(
-        message,
-        style: jakartaSans(
-          size: 14,
-          weight: FontWeight.w600,
-          color: Colors.white,
-        ),
-      ),
-      backgroundColor: surfaceDark,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      margin: const EdgeInsets.all(16),
-    ),
+    SnackBar(content: Text(message), margin: const EdgeInsets.all(16)),
   );
 }
 
-// ─── Consistent page transitions ──────────────────────────────────────────────
-/// Push navigation: an iOS-style slide-in with interactive edge-swipe-back on
-/// every platform. Same call-site API as before (`SlideRightRoute(builder:)`).
 class SlideRightRoute<T> extends CupertinoPageRoute<T> {
   SlideRightRoute({required super.builder});
 }
-
-// ─── Shared header & back button ──────────────────────────────────────────────
-/// The single "chevron in a rounded square" back affordance, shared across every
-/// pushed screen (Settings, Friends, History, Check-in…). [dark] forces the
-/// dark-flow styling used by the auth screens, which always sit on Candela
-/// Night regardless of the ambient theme.
-class CandelaBackButton extends StatelessWidget {
-  final VoidCallback? onTap;
-  final bool dark;
-  const CandelaBackButton({this.onTap, this.dark = false, super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap ?? () => Navigator.maybePop(context),
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: dark ? surfaceDark : borderInactive.withValues(alpha: 0.18),
-          borderRadius: BorderRadius.circular(radiusMedium),
-        ),
-        child: Icon(
-          Icons.chevron_left_rounded,
-          size: dark ? 26 : 24,
-          color: dark ? textDarkPrimary : textSecondary,
-        ),
-      ),
-    );
-  }
-}
-
-/// 40×40 rounded-square icon button used for header actions (settings, search,
-/// close…). Same footprint and styling as [CandelaBackButton].
-class SquareIconButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onTap;
-  final double size;
-  const SquareIconButton({
-    required this.icon,
-    required this.onTap,
-    this.size = 40,
-    super.key,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        child: Center(
-          child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              color: borderInactive.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(radiusMedium),
-            ),
-            child: Icon(icon, size: 20, color: secondaryOn(context)),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
