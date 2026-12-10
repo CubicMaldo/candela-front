@@ -137,7 +137,6 @@ class _CheckInScreenState extends ConsumerState<CheckInScreen> {
               _Step.camera => _CameraCaptureStep(
                 place: _place!,
                 position: _position!,
-                initiation: _initiation!,
                 onCaptured: _capture,
                 onCancel: _cancelToPlaces,
                 onTimeout: () => _cancelToPlaces(
@@ -146,7 +145,6 @@ class _CheckInScreenState extends ConsumerState<CheckInScreen> {
               ),
               _Step.confirm => _ConfirmStep(
                 place: _place!,
-                position: _position!,
                 initiation: _initiation!,
                 photo: _photo!,
                 capturedAt: _capturedAt!,

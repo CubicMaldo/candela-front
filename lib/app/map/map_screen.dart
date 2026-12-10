@@ -226,7 +226,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                   },
                 ),
               )
-            : const CandelaLoader.centered(),
+            : const CandelaLoader(),
       );
     }
     final p = context.palette;

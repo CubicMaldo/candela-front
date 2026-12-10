@@ -1014,12 +1014,12 @@ class PlaceRow extends StatelessWidget {
 class PlacesListView extends StatelessWidget {
   final List<Place> places;
   final UserLocation reference;
-  final Future<void> Function()? onRefresh;
+  final Future<void> Function() onRefresh;
   const PlacesListView({
     super.key,
     required this.places,
     required this.reference,
-    this.onRefresh,
+    required this.onRefresh,
   });
 
   @override
@@ -1028,7 +1028,7 @@ class PlacesListView extends StatelessWidget {
       ..sort((a, b) => _distanceMeters(a).compareTo(_distanceMeters(b)));
     return RefreshIndicator(
       color: context.palette.t1,
-      onRefresh: onRefresh ?? () async {},
+      onRefresh: onRefresh,
       child: sorted.isEmpty
           ? LayoutBuilder(
               builder: (context, constraints) => SingleChildScrollView(

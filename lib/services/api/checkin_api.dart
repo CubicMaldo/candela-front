@@ -44,13 +44,8 @@ class CheckInApi {
     return ApiClient.asMap(j)['photo_is_permanent'] == true;
   }
 
-  Future<List<MyCheckIn>> getMyCheckIns({
-    int limit = 20,
-    String? cursor,
-  }) async {
-    var path = '/api/me/check-ins?limit=$limit';
-    if (cursor != null) path += '&before=$cursor';
-    final j = await _api.get(path);
+  Future<List<MyCheckIn>> getMyCheckIns({int limit = 20}) async {
+    final j = await _api.get('/api/me/check-ins?limit=$limit');
     final m = ApiClient.asMap(j);
     return (m['check_ins'] as List? ?? const [])
         .map((e) => MyCheckIn.fromJson(e as Map<String, dynamic>))

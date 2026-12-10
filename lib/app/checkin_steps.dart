@@ -10,7 +10,7 @@ class _PreparingStep extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Scaffold(
       backgroundColor: Colors.black,
-      body: CandelaLoader.centered(),
+      body: CandelaLoader(),
     );
   }
 }
@@ -213,14 +213,12 @@ class _PlaceSelectStepState extends ConsumerState<_PlaceSelectStep> {
 class _CameraCaptureStep extends StatefulWidget {
   final Place place;
   final Position position;
-  final CheckInInitiation initiation;
   final ValueChanged<XFile> onCaptured;
   final VoidCallback onCancel;
   final VoidCallback? onTimeout;
   const _CameraCaptureStep({
     required this.place,
     required this.position,
-    required this.initiation,
     required this.onCaptured,
     required this.onCancel,
     this.onTimeout,
@@ -542,14 +540,12 @@ class TimerPill extends StatelessWidget {
 
 class _ConfirmStep extends ConsumerStatefulWidget {
   final Place place;
-  final Position position;
   final CheckInInitiation initiation;
   final XFile photo;
   final DateTime capturedAt;
   final VoidCallback onRetake;
   const _ConfirmStep({
     required this.place,
-    required this.position,
     required this.initiation,
     required this.photo,
     required this.capturedAt,

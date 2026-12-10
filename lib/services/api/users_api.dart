@@ -60,9 +60,6 @@ class UsersApi {
   Future<void> rejectFriendRequest(String userId) =>
       _api.post('/api/friend-requests/$userId/reject');
 
-  Future<void> cancelFriendRequest(String userId) =>
-      _api.delete('/api/friend-requests/$userId');
-
   Future<void> removeFriend(String userId) =>
       _api.delete('/api/users/$userId/friend');
 
@@ -76,14 +73,6 @@ class UsersApi {
 
   Future<List<FriendRequest>> getIncomingRequests() async {
     final j = await _api.get('/api/friend-requests/incoming');
-    final m = ApiClient.asMap(j);
-    return (m['requests'] as List? ?? const [])
-        .map((e) => FriendRequest.fromJson(e as Map<String, dynamic>))
-        .toList();
-  }
-
-  Future<List<FriendRequest>> getOutgoingRequests() async {
-    final j = await _api.get('/api/friend-requests/outgoing');
     final m = ApiClient.asMap(j);
     return (m['requests'] as List? ?? const [])
         .map((e) => FriendRequest.fromJson(e as Map<String, dynamic>))

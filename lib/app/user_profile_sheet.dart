@@ -31,37 +31,6 @@ void showUserProfileSheet(BuildContext context, String username) {
   );
 }
 
-/// Another user's profile at `/u/:username`, with the same content as
-/// [showUserProfileSheet].
-class UserProfileScreen extends StatelessWidget {
-  final String username;
-  const UserProfileScreen({required this.username, super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            spacingScreen,
-            8,
-            spacingScreen,
-            24,
-          ),
-          children: [
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: CandelaBackButton(),
-            ),
-            const SizedBox(height: 16),
-            _UserProfileBody(username: username),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _UserProfileBody extends ConsumerStatefulWidget {
   final String username;
   const _UserProfileBody({required this.username});
@@ -139,7 +108,7 @@ class _UserProfileBodyState extends ConsumerState<_UserProfileBody> {
     return switch (ref.watch(publicProfileProvider(widget.username))) {
       AsyncValue(:final value?) => _profile(value),
       AsyncValue(hasError: true) => _notFound(),
-      _ => const SizedBox(height: 220, child: CandelaLoader.centered()),
+      _ => const SizedBox(height: 220, child: CandelaLoader()),
     };
   }
 

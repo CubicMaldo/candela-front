@@ -10,7 +10,7 @@ import 'package:candela_front/theme.dart';
 void main() {
   testWidgets('CandelaLoader renders a neutral spinner', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: CandelaLoader.centered())),
+      const MaterialApp(home: Scaffold(body: CandelaLoader())),
     );
 
     final indicator = tester.widget<CircularProgressIndicator>(

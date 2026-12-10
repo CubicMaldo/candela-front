@@ -64,14 +64,10 @@ class Plan {
   /// single invitee.
   final PlanUser? target;
   final PlanPlace place;
-  final String role;
 
   /// Number of people going (joined + completed participants), including the
   /// creator.
   final int participantCount;
-
-  /// The viewer's own participation status ('INVITED'/'JOINED'/…), if any.
-  final String myStatus;
 
   const Plan({
     required this.planId,
@@ -85,9 +81,7 @@ class Plan {
     required this.creator,
     this.target,
     required this.place,
-    required this.role,
     required this.participantCount,
-    required this.myStatus,
   });
 
   bool get isOpen => visibility != PlanVisibility.invite;
@@ -110,9 +104,7 @@ class Plan {
       place: PlanPlace.fromJson(
         (j['place'] as Map?)?.cast<String, dynamic>() ?? const {},
       ),
-      role: (j['role'] ?? '').toString(),
       participantCount: parseInt(j['participant_count']),
-      myStatus: (j['my_status'] ?? '').toString(),
     );
   }
 
@@ -129,9 +121,7 @@ class Plan {
     'creator': creator.toJson(),
     if (target != null) 'target': target!.toJson(),
     'place': place.toJson(),
-    'role': role,
     'participant_count': participantCount,
-    'my_status': myStatus,
   };
 
   /// Still running: pending or accepted, so the mecha keeps burning.

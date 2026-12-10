@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'enums.dart';
 import 'helpers.dart';
 
@@ -124,59 +123,4 @@ class MyCheckIn {
     pointsAwarded: parseInt(j['points_awarded']),
     checkedInAt: parseDate(j['checked_in_at']),
   );
-}
-
-// ─── FeedCursor (Base64Url Layer|CheckedInAt|EventID) ────────────────────────
-class FeedCursor {
-  final int layer;
-  final DateTime checkedInAt;
-  final String eventId;
-
-  const FeedCursor({
-    required this.layer,
-    required this.checkedInAt,
-    required this.eventId,
-  });
-
-  String encode() {
-    final raw = '$layer|${checkedInAt.toUtc().toIso8601String()}|$eventId';
-    return base64Url.encode(utf8.encode(raw));
-  }
-
-  static FeedCursor? tryDecode(String token) {
-    try {
-      return decode(token);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static FeedCursor decode(String token) {
-    var normalized = token;
-    while (normalized.length % 4 != 0) {
-      normalized += '=';
-    }
-    final raw = utf8.decode(base64Url.decode(normalized));
-    final parts = raw.split('|');
-    if (parts.length < 3) {
-      throw const FormatException('Invalid FeedCursor string');
-    }
-    return FeedCursor(
-      layer: int.parse(parts[0]),
-      checkedInAt: DateTime.parse(parts[1]),
-      eventId: parts.sublist(2).join('|'),
-    );
-  }
-
-  factory FeedCursor.fromJson(Map<String, dynamic> j) => FeedCursor(
-    layer: parseInt(j['layer']),
-    checkedInAt: parseDate(j['checked_in_at'] ?? j['timestamp']),
-    eventId: (j['event_id'] ?? j['checkin_id'] ?? '').toString(),
-  );
-
-  Map<String, dynamic> toJson() => {
-    'layer': layer,
-    'checked_in_at': checkedInAt.toUtc().toIso8601String(),
-    'event_id': eventId,
-  };
 }

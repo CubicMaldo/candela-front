@@ -28,7 +28,6 @@ class GoogleCompleteScreen extends ConsumerStatefulWidget {
 
 class _GoogleCompleteScreenState extends ConsumerState<GoogleCompleteScreen> {
   final _usernameCtrl = TextEditingController();
-  final _usernameFocus = FocusNode();
 
   DateTime? _birthDate;
   bool _loading = false;
@@ -37,7 +36,6 @@ class _GoogleCompleteScreenState extends ConsumerState<GoogleCompleteScreen> {
   @override
   void dispose() {
     _usernameCtrl.dispose();
-    _usernameFocus.dispose();
     super.dispose();
   }
 
@@ -180,7 +178,6 @@ class _GoogleCompleteScreenState extends ConsumerState<GoogleCompleteScreen> {
                         label: 'Nombre de usuario',
                         hint: 'tu_usuario',
                         controller: _usernameCtrl,
-                        focusNode: _usernameFocus,
                         keyboardType: TextInputType.text,
                       ),
                       const SizedBox(height: spacingCardGap),

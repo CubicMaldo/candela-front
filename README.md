@@ -23,7 +23,7 @@ The application enables users to discover physical venues, coordinate plans with
 | :--- | :--- | :--- |
 | **Framework** | **Flutter 3.x (Dart 3.x)** | Cross-platform mobile architecture (iOS & Android). |
 | **State Management** | **Riverpod 3** | Session (`authProvider`) and domain providers with explicit cross-tab invalidation. |
-| **Navigation** | **go_router** | Declarative routes, auth redirect, `StatefulShellRoute` for the 4 tabs, deep links. |
+| **Navigation** | **go_router** | Declarative routes, auth redirect, `StatefulShellRoute` for the 4 tabs. |
 | **Networking** | **Dio** | `ApiClient` + injectable repositories; `AuthInterceptor` (queued) with single-flight token refresh. |
 | **Maps & Geo** | **MapLibre GL + Geolocator** | OpenFreeMap vector tiles with bundled Mecha day/night styles, clustered GeoJSON layers. |
 | **Media & Storage** | **Camera + Dio upload** | In-app capture; photo `PUT` to the presigned MinIO/S3 URL without auth headers. |
@@ -40,10 +40,10 @@ lib/
 │   ├── checkin_screen.dart     # Two-phase check-in UI and camera integration
 │   ├── feed_screen.dart        # Paginated city feed (feedProvider)
 │   ├── friends_screen.dart     # Friend management and friend requests
-│   ├── place_sheet.dart        # Place sheet + PlaceDetailScreen (/places/:placeId)
-│   ├── plans_screen.dart       # Plans tabs + PlanDetailScreen (/plans/:planId)
+│   ├── place_sheet.dart        # Place sheet
+│   ├── plans_screen.dart       # Plans tabs
 │   ├── profile_screen.dart     # User profile, badges, and streak history
-│   ├── user_profile_sheet.dart # Public profile sheet + UserProfileScreen (/u/:username)
+│   ├── user_profile_sheet.dart # Public profile sheet
 │   └── home_shell.dart         # Tab shell for the StatefulShellRoute (nav bar + check-in FAB)
 ├── auth/                       # Authentication flow
 │   ├── login_screen.dart       # Standard email/password login
@@ -59,13 +59,13 @@ lib/
 │   ├── auth_provider.dart      # authProvider (session) + routerRefreshProvider
 │   ├── places_provider.dart    # location, category filter, nearby places, place detail
 │   ├── feed_provider.dart      # paginated feed + activeFriendsProvider
-│   ├── plans_provider.dart     # my plans, nearby open plans, map plan pins, plan detail
+│   ├── plans_provider.dart     # my plans, nearby open plans, map plan pins
 │   ├── profile_provider.dart   # my profile, my check-ins, public profiles
-│   ├── friends_provider.dart   # friends + incoming/outgoing requests
+│   ├── friends_provider.dart   # friends + incoming requests
 │   └── invalidation.dart       # invalidateAfterCheckIn / PlanMutation / SocialMutation / AllUserData
 ├── router/
-│   ├── routes.dart             # Route path constants and typed builders
-│   └── app_router.dart         # goRouterProvider: redirects, shell, deep links
+│   ├── routes.dart             # Route path constants
+│   └── app_router.dart         # goRouterProvider: redirects and shell
 ├── services/                   # Infrastructure and API client adapters
 │   ├── api/                    # ApiClient + AuthInterceptor (Dio) and domain repositories
 │   ├── auth_service.dart       # TokenStorage, AuthResult, ApiException

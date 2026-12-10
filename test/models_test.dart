@@ -184,23 +184,6 @@ void main() {
       expect(out['points_total'], 350);
       expect(out['badge_level'], 'Callejero');
     });
-
-    test('copyWith updates specified fields only', () {
-      final base = MyProfile.fromJson({
-        'user_id': 'u1',
-        'username': 'ana',
-        'points_total': 100,
-        'privacy_mode': 'FRIENDS_ONLY',
-      });
-      final updated = base.copyWith(
-        pointsTotal: 200,
-        privacyMode: PrivacyMode.private,
-      );
-      expect(updated.userId, 'u1');
-      expect(updated.username, 'ana');
-      expect(updated.pointsTotal, 200);
-      expect(updated.privacyMode, PrivacyMode.private);
-    });
   });
 
   group('PointsBreakdown serialization', () {
@@ -377,39 +360,6 @@ void main() {
       expect((out['checkin'] as Map)['checkin_id'], 'chk-02');
       expect((out['points_breakdown'] as Map)['total'], 30);
       expect(out['photo_view_url'], 'http://example.com/view.jpg');
-    });
-  });
-
-  group('FeedCursor', () {
-    test('encodes and decodes valid components', () {
-      final now = DateTime.utc(2026, 9, 16, 21, 30);
-      final cursor = FeedCursor(layer: 1, checkedInAt: now, eventId: 'evt-456');
-
-      final encoded = cursor.encode();
-      expect(encoded, isNotEmpty);
-
-      final decoded = FeedCursor.decode(encoded);
-      expect(decoded.layer, 1);
-      expect(decoded.checkedInAt, now);
-      expect(decoded.eventId, 'evt-456');
-    });
-
-    test('tryDecode returns null on malformed cursor string', () {
-      expect(FeedCursor.tryDecode('not-a-valid-cursor'), isNull);
-      expect(FeedCursor.tryDecode(''), isNull);
-      expect(FeedCursor.tryDecode('bm9wZQ=='), isNull); // "nope" without pipes
-    });
-
-    test('toJson and fromJson work cleanly', () {
-      final now = DateTime.utc(2026, 9, 16, 22, 0);
-      final cursor = FeedCursor(layer: 2, checkedInAt: now, eventId: 'evt-789');
-      final json = cursor.toJson();
-      expect(json['layer'], 2);
-      expect(json['event_id'], 'evt-789');
-
-      final from = FeedCursor.fromJson(json);
-      expect(from.layer, 2);
-      expect(from.eventId, 'evt-789');
     });
   });
 

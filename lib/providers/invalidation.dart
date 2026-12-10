@@ -30,7 +30,6 @@ void invalidateAfterPlanMutation(Invalidate invalidate) =>
       plansProvider,
       nearbyOpenPlansProvider,
       openPlansOnMapProvider,
-      planDetailProvider,
     ]);
 
 void invalidateAfterSocialMutation(Invalidate invalidate) => _invalidate(
@@ -57,7 +56,6 @@ void invalidateAllUserData(Invalidate invalidate) => _invalidate(invalidate, [
   plansProvider,
   nearbyOpenPlansProvider,
   openPlansOnMapProvider,
-  planDetailProvider,
   myProfileProvider,
   myCheckInsProvider,
   publicProfileProvider,

@@ -1,7 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import '../theme.dart';
@@ -9,22 +7,16 @@ import '../models.dart';
 import '../services/auth_service.dart';
 
 class CandelaLoader extends StatelessWidget {
-  const CandelaLoader({super.key, this.size, this.color, this.strokeWidth = 2});
-
-  const CandelaLoader.centered({super.key})
-    : size = null,
-      color = null,
-      strokeWidth = 2;
+  const CandelaLoader({super.key, this.size, this.color});
 
   final double? size;
   final Color? color;
-  final double strokeWidth;
 
   @override
   Widget build(BuildContext context) {
     final indicator = CircularProgressIndicator(
       color: color ?? context.palette.t2,
-      strokeWidth: strokeWidth,
+      strokeWidth: 2,
     );
     final sized = size == null
         ? indicator
@@ -96,8 +88,7 @@ class SkeletonBox extends StatelessWidget {
 }
 
 class ListSkeleton extends StatelessWidget {
-  final int items;
-  const ListSkeleton({this.items = 5, super.key});
+  const ListSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -110,7 +101,7 @@ class ListSkeleton extends StatelessWidget {
           16,
         ),
         physics: const NeverScrollableScrollPhysics(),
-        itemCount: items,
+        itemCount: 5,
         separatorBuilder: (_, _) => const Hairline(),
         itemBuilder: (_, _) => const Padding(
           padding: EdgeInsets.symmetric(vertical: 14),
@@ -583,18 +574,16 @@ class Panel extends StatelessWidget {
   }
 }
 
-/// Neutral monogram; a photo replaces it when the user has one.
+/// Neutral monogram avatar.
 class UserAvatar extends StatelessWidget {
   final String username;
   final double size;
-  final String? imageUrl;
   final bool ring;
   final Color? ringColor;
 
   const UserAvatar({
     required this.username,
     this.size = 32,
-    this.imageUrl,
     this.ring = false,
     this.ringColor,
     super.key,
@@ -613,24 +602,16 @@ class UserAvatar extends StatelessWidget {
         shape: BoxShape.circle,
         color: p.s2,
         border: ring ? Border.all(color: ringColor ?? p.bg, width: 2) : null,
-        image: imageUrl != null
-            ? DecorationImage(
-                image: CachedNetworkImageProvider(imageUrl!),
-                fit: BoxFit.cover,
-              )
-            : null,
       ),
       alignment: Alignment.center,
-      child: imageUrl != null
-          ? null
-          : Text(
-              initial,
-              style: candelaType(
-                size: math.max(11, (size * .42).roundToDouble()),
-                weight: FontWeight.w500,
-                color: p.t1,
-              ),
-            ),
+      child: Text(
+        initial,
+        style: candelaType(
+          size: math.max(11, (size * .42).roundToDouble()),
+          weight: FontWeight.w500,
+          color: p.t1,
+        ),
+      ),
     );
   }
 }
@@ -673,16 +654,13 @@ class AvatarStack extends StatelessWidget {
 /// Badge level as metadata text ("Callejero, nivel 2 de 5"). No pill.
 class BadgeChip extends StatelessWidget {
   final BadgeLevel badge;
-  final bool compact;
 
-  const BadgeChip(this.badge, {this.compact = false, super.key});
+  const BadgeChip(this.badge, {super.key});
 
   @override
   Widget build(BuildContext context) {
     return Text(
-      compact
-          ? badge.label
-          : '${badge.label}, nivel ${badge.index + 1} de ${BadgeLevel.values.length}',
+      '${badge.label}, nivel ${badge.index + 1} de ${BadgeLevel.values.length}',
       style: candelaType(size: 13, color: context.palette.t2),
     );
   }
@@ -691,20 +669,14 @@ class BadgeChip extends StatelessWidget {
 /// Card for objects only (a plan, a photo). Lists use rows and hairlines.
 class AppCard extends StatelessWidget {
   final Widget child;
-  final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
-  const AppCard({
-    required this.child,
-    this.padding = const EdgeInsets.all(spacingCard),
-    this.onTap,
-    super.key,
-  });
+  const AppCard({required this.child, this.onTap, super.key});
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final card = Container(
-      padding: padding,
+      padding: const EdgeInsets.all(spacingCard),
       decoration: BoxDecoration(
         color: p.s1,
         borderRadius: BorderRadius.circular(radiusCard),
@@ -846,7 +818,6 @@ class AsyncView<T> extends StatelessWidget {
   final String errorTitle;
   final Widget? loading;
   final VoidCallback? onRetry;
-  final String retryLabel;
 
   const AsyncView({
     required this.future,
@@ -854,7 +825,6 @@ class AsyncView<T> extends StatelessWidget {
     this.errorTitle = 'No se pudo cargar',
     this.loading,
     this.onRetry,
-    this.retryLabel = 'Reintentar',
     super.key,
   });
 
@@ -864,7 +834,7 @@ class AsyncView<T> extends StatelessWidget {
       future: future,
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
-          return loading ?? const CandelaLoader.centered();
+          return loading ?? const CandelaLoader();
         }
         if (snap.hasError) {
           return EmptyState(
@@ -873,7 +843,7 @@ class AsyncView<T> extends StatelessWidget {
             message: _friendlyErrorMessage(snap.error),
             action: onRetry != null
                 ? CandelaButton(
-                    label: retryLabel,
+                    label: 'Reintentar',
                     icon: Icons.refresh_rounded,
                     kind: ButtonKind.secondary,
                     height: 40,
@@ -984,8 +954,4 @@ void showToast(BuildContext context, String message) {
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(content: Text(message), margin: const EdgeInsets.all(16)),
   );
-}
-
-class SlideRightRoute<T> extends CupertinoPageRoute<T> {
-  SlideRightRoute({required super.builder});
 }

@@ -20,9 +20,6 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
   final _usernameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  final _usernameFocus = FocusNode();
-  final _emailFocus = FocusNode();
-  final _passwordFocus = FocusNode();
 
   DateTime? _birthDate;
   bool _obscure = true;
@@ -34,9 +31,6 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
     _usernameCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
-    _usernameFocus.dispose();
-    _emailFocus.dispose();
-    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -146,7 +140,6 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
                         label: 'Nombre de usuario',
                         hint: 'tu_usuario',
                         controller: _usernameCtrl,
-                        focusNode: _usernameFocus,
                         keyboardType: TextInputType.text,
                       ),
                       const SizedBox(height: spacingCardGap),
@@ -154,7 +147,6 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
                         label: 'Correo electrónico',
                         hint: 'tucorreo@email.com',
                         controller: _emailCtrl,
-                        focusNode: _emailFocus,
                         keyboardType: TextInputType.emailAddress,
                       ),
                       const SizedBox(height: spacingCardGap),
@@ -162,7 +154,6 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
                         label: 'Contraseña',
                         hint: 'Al menos 8 caracteres',
                         controller: _passwordCtrl,
-                        focusNode: _passwordFocus,
                         obscureText: _obscure,
                         keyboardType: TextInputType.visiblePassword,
                         suffixIcon: GestureDetector(

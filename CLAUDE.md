@@ -51,17 +51,16 @@ State (`lib/providers/`, Riverpod 3; `ProviderScope` has automatic retry disable
 - Domain: `userLocationProvider` (Barranquilla fallback), `selectedCategoryProvider`, `nearbyPlacesProvider` /
   `filteredPlacesProvider`, `placeDetailProvider(id)`, `feedProvider` (paginated, `loadMore()` / `refresh()`),
   `activeFriendsProvider` (derived from the feed), `plansProvider`, `nearbyOpenPlansProvider`, `openPlansOnMapProvider`,
-  `planDetailProvider(id)`, `myProfileProvider`, `myCheckInsProvider`, `publicProfileProvider(username)`, `friendsProvider`.
+  `myProfileProvider`, `myCheckInsProvider`, `publicProfileProvider(username)`, `friendsProvider`.
 - Screens `ref.watch` these and call `ref.read(*ApiProvider)` only for mutations. After every mutation call the matching
   helper in `lib/providers/invalidation.dart` (`invalidateAfterCheckIn`, `invalidateAfterPlanMutation`,
   `invalidateAfterSocialMutation`, passing `ref.invalidate`). Sign-out and expiry run `invalidateAllUserData`.
 
 Navigation (`lib/router/`, `go_router`):
-- Paths live only in `routes.dart` (`Routes.*`, `Routes.placeById/planById/userByName`). Never hardcode a path or push a `MaterialPageRoute` to a routed screen.
+- Paths live only in `routes.dart` (`Routes.*`). Never hardcode a path or push a `MaterialPageRoute` to a routed screen.
 - `goRouterProvider` (`app_router.dart`): auth redirect driven by `routerRefreshProvider`, plus a
   `StatefulShellRoute.indexedStack` for `/map`, `/feed`, `/plans` and `/profile`, rendered by `HomeShell(navigationShell:)`.
-  Root routes use the Cupertino slide: `/checkin`, `/places/:placeId`, `/plans/:planId`, `/u/:username`, `/friends`,
-  `/history` and `/settings`.
+  Root routes use the Cupertino slide: `/checkin`, `/friends`, `/history` and `/settings`.
 - Bottom sheets (`showPlaceSheet`, `showUserProfileSheet`, `OpenPlansSheet`) and `showPhotoViewer` stay imperative.
 
 Map (`lib/app/map/`, `maplibre_gl`):

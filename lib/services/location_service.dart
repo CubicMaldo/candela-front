@@ -35,9 +35,6 @@ class LocationService {
     }
   }
 
-  static Future<bool> isLocationEnabled() =>
-      Geolocator.isLocationServiceEnabled();
-
   static Future<void> showLocationDisabledDialog(BuildContext context) {
     return showDialog<void>(
       context: context,

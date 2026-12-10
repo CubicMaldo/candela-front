@@ -62,24 +62,6 @@ class Place {
     return !isActive || t == null ? null : liveLeftSince(t);
   }
 
-  Place copyWith({bool? isFollowed, int? followerCount}) => Place(
-    placeId: placeId,
-    name: name,
-    description: description,
-    category: category,
-    lat: lat,
-    lon: lon,
-    geofenceMeters: geofenceMeters,
-    minorSuitability: minorSuitability,
-    isVerified: isVerified,
-    isActive: isActive,
-    isFollowed: isFollowed ?? this.isFollowed,
-    activeCheckinsCount: activeCheckinsCount,
-    lastCheckinAt: lastCheckinAt,
-    followerCount: followerCount ?? this.followerCount,
-    distance: distance,
-  );
-
   Map<String, dynamic> toJson() => {
     'place_id': placeId,
     'name': name,

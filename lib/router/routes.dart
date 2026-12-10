@@ -14,23 +14,11 @@ abstract final class Routes {
 
   /// `extra`: optional `Place` to preselect.
   static const checkin = '/checkin';
-  static const place = '/places/:placeId';
-  static const plan = '/plans/:planId';
-  static const user = '/u/:username';
   static const friends = '/friends';
   static const history = '/history';
   static const settings = '/settings';
 
   static const auth = {welcome, login, join, googleComplete};
-
-  static String placeById(String placeId) =>
-      '/places/${Uri.encodeComponent(placeId)}';
-
-  static String planById(String planId) =>
-      '/plans/${Uri.encodeComponent(planId)}';
-
-  static String userByName(String username) =>
-      '/u/${Uri.encodeComponent(username)}';
 }
 
 class GoogleCompleteArgs {

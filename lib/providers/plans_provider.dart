@@ -86,7 +86,3 @@ final openPlansOnMapProvider = FutureProvider.autoDispose<List<OpenPlan>>((ref) 
     ...discovered,
   ];
 });
-
-final planDetailProvider = FutureProvider.autoDispose.family<Plan, String>(
-  (ref, planId) => ref.watch(plansApiProvider).getPlanById(planId),
-);

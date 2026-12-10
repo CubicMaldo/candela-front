@@ -6,29 +6,23 @@ import '../models.dart';
 import 'network_providers.dart';
 
 class Friends {
-  const Friends({
-    required this.friends,
-    required this.incoming,
-    required this.outgoing,
-  });
+  const Friends({required this.friends, required this.incoming});
 
   final List<FeedUser> friends;
   final List<FriendRequest> incoming;
-  final List<FriendRequest> outgoing;
 }
 
 final friendsProvider = FutureProvider.autoDispose<Friends>((ref) async {
   final api = ref.watch(usersApiProvider);
   try {
-    final (friends, incoming, outgoing) = await (
+    final (friends, incoming) = await (
       api.getFriends(),
       api.getIncomingRequests(),
-      api.getOutgoingRequests(),
     ).wait;
-    return Friends(friends: friends, incoming: incoming, outgoing: outgoing);
+    return Friends(friends: friends, incoming: incoming);
   } on ParallelWaitError catch (e) {
-    final (e1, e2, e3) = e.errors as (AsyncError?, AsyncError?, AsyncError?);
-    final err = e1 ?? e2 ?? e3;
+    final (e1, e2) = e.errors as (AsyncError?, AsyncError?);
+    final err = e1 ?? e2;
     if (err != null) Error.throwWithStackTrace(err.error, err.stackTrace);
     rethrow;
   }

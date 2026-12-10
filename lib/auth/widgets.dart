@@ -28,7 +28,6 @@ class CandelaTextField extends StatelessWidget {
   final String label;
   final String? hint;
   final TextEditingController controller;
-  final FocusNode? focusNode;
   final bool obscureText;
   final TextInputType keyboardType;
   final Widget? suffixIcon;
@@ -40,7 +39,6 @@ class CandelaTextField extends StatelessWidget {
     required this.label,
     this.hint,
     required this.controller,
-    this.focusNode,
     this.obscureText = false,
     this.keyboardType = TextInputType.text,
     this.suffixIcon,
@@ -64,7 +62,6 @@ class CandelaTextField extends StatelessWidget {
         const SizedBox(height: 8),
         TextField(
           controller: controller,
-          focusNode: focusNode,
           obscureText: obscureText,
           keyboardType: keyboardType,
           readOnly: readOnly,
