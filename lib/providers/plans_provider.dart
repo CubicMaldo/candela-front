@@ -77,7 +77,6 @@ final openPlansOnMapProvider = FutureProvider.autoDispose<List<OpenPlan>>((ref) 
             creator: plan.creator,
             placeId: place.placeId,
             placeName: place.name,
-            placeCategory: place.category,
             lat: place.lat,
             lon: place.lon,
             participantCount: plan.participantCount,

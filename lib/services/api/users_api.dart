@@ -29,7 +29,7 @@ class UsersApi {
   }
 
   /// Username prefix search for the friends screen.
-  Future<List<UserSearchResult>> searchUsers(
+  Future<List<FeedUser>> searchUsers(
     String query, {
     CancelToken? cancelToken,
   }) async {
@@ -39,7 +39,7 @@ class UsersApi {
     );
     final m = ApiClient.asMap(j);
     return (m['users'] as List? ?? const [])
-        .map((e) => UserSearchResult.fromJson(e as Map<String, dynamic>))
+        .map((e) => FeedUser.fromJson(e as Map<String, dynamic>))
         .toList();
   }
 
@@ -71,13 +71,37 @@ class UsersApi {
         .toList();
   }
 
-  Future<List<FriendRequest>> getIncomingRequests() async {
+  Future<List<FeedUser>> getIncomingRequests() async {
     final j = await _api.get('/api/friend-requests/incoming');
     final m = ApiClient.asMap(j);
-    return (m['requests'] as List? ?? const [])
-        .map((e) => FriendRequest.fromJson(e as Map<String, dynamic>))
-        .toList();
+    return (m['requests'] as List? ?? const []).map((e) {
+      final raw = e as Map<String, dynamic>;
+      return FeedUser.fromJson(
+        ((raw['user'] as Map?) ?? raw).cast<String, dynamic>(),
+      );
+    }).toList();
   }
+
+  /// The caller's position in the friends ranking, or null when they have none.
+  /// The API sends `user_rank` as an entry object (`{rank, ...}`), not a bare
+  /// number; unexpected shapes degrade to null instead of throwing.
+  Future<int?> getFriendsRanking() async {
+    final j = ApiClient.asMap(await _api.get('/api/rankings/friends'));
+    final raw = j['user_rank'];
+    return raw is Map ? (raw['rank'] as num?)?.toInt() : null;
+  }
+
+  Future<void> createReport({
+    required String targetType,
+    required String targetId,
+    required String reason,
+    String? comment,
+  }) => _api.post('/api/reports', {
+    'target_type': targetType,
+    'target_id': targetId,
+    'reason': reason,
+    'comment': ?comment,
+  });
 
   Future<void> blockUser(String userId) =>
       _api.post('/api/users/$userId/block');

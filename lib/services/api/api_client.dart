@@ -215,6 +215,4 @@ class ApiClient {
 
   static Map<String, dynamic> asMap(dynamic j) =>
       (j as Map).cast<String, dynamic>();
-
-  static int intOf(Object? v) => (v as num?)?.toInt() ?? 0;
 }

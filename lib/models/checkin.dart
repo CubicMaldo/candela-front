@@ -26,21 +26,12 @@ class FeedUser {
 class FeedPlace {
   final String placeId;
   final String name;
-  final String category;
-  final bool isFollowed;
 
-  const FeedPlace({
-    required this.placeId,
-    required this.name,
-    required this.category,
-    required this.isFollowed,
-  });
+  const FeedPlace({required this.placeId, required this.name});
 
   factory FeedPlace.fromJson(Map<String, dynamic> j) => FeedPlace(
     placeId: (j['place_id'] ?? '').toString(),
     name: (j['name'] ?? '').toString(),
-    category: (j['category'] ?? '').toString(),
-    isFollowed: j['is_followed'] == true,
   );
 }
 

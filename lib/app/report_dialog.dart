@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/network_providers.dart';
 import 'package:flutter/material.dart';
 import '../theme.dart';
-import '../models.dart';
 import '../services/auth_service.dart' show ApiException;
 import 'widgets.dart' show CandelaButton, showToast;
 
@@ -64,14 +63,12 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
     try {
       final commentText = _commentCtrl.text.trim();
       await ref
-          .read(miscApiProvider)
+          .read(usersApiProvider)
           .createReport(
-            CreateReportRequest(
-              targetType: widget.targetType,
-              targetId: widget.targetId,
-              reason: _selectedReason,
-              comment: commentText.isEmpty ? null : commentText,
-            ),
+            targetType: widget.targetType,
+            targetId: widget.targetId,
+            reason: _selectedReason,
+            comment: commentText.isEmpty ? null : commentText,
           );
       if (!mounted) return;
       Navigator.pop(context, true);

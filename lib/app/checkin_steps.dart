@@ -591,7 +591,7 @@ class _ConfirmStepState extends ConsumerState<_ConfirmStep> {
           statusCode: 0,
         );
       }
-      final result = await ref
+      final breakdown = await ref
           .read(checkInApiProvider)
           .confirmCheckIn(
             placeId: widget.place.placeId,
@@ -607,7 +607,7 @@ class _ConfirmStepState extends ConsumerState<_ConfirmStep> {
         } catch (_) {}
       }
       if (!mounted) return;
-      _showCelebration(result);
+      _showCelebration(breakdown);
       context.pop();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -624,7 +624,7 @@ class _ConfirmStepState extends ConsumerState<_ConfirmStep> {
     }
   }
 
-  void _showCelebration(ConfirmCheckInResult result) {
+  void _showCelebration(PointsBreakdown breakdown) {
     HapticFeedback.heavyImpact();
     final overlay = Overlay.of(context, rootOverlay: true);
     late OverlayEntry entry;
@@ -636,10 +636,8 @@ class _ConfirmStepState extends ConsumerState<_ConfirmStep> {
     }
 
     entry = OverlayEntry(
-      builder: (context) => _CelebrationOverlay(
-        breakdown: result.pointsBreakdown,
-        onDismiss: remove,
-      ),
+      builder: (context) =>
+          _CelebrationOverlay(breakdown: breakdown, onDismiss: remove),
     );
     overlay.insert(entry);
     Timer(const Duration(seconds: 4), remove);
@@ -833,4 +831,21 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
       ),
     );
   }
+}
+
+Future<Uint8List> prepareCheckInPhoto(String path) async {
+  final bytes = await FlutterImageCompress.compressWithFile(
+    path,
+    minWidth: 1600,
+    minHeight: 1600,
+    quality: 80,
+    format: CompressFormat.jpeg,
+  );
+  if (bytes == null) {
+    throw const ApiException(
+      message: 'No se pudo procesar tu foto. Intenta de nuevo.',
+      statusCode: 0,
+    );
+  }
+  return bytes;
 }

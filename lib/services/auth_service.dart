@@ -12,17 +12,11 @@ class ApiException implements Exception {
 class AuthResult {
   final String token;
   final String refreshToken;
-  final Map<String, dynamic> user;
-  const AuthResult({
-    required this.token,
-    required this.refreshToken,
-    required this.user,
-  });
+  const AuthResult({required this.token, required this.refreshToken});
 
   factory AuthResult.fromJson(Map<String, dynamic> json) => AuthResult(
     token: json['token'] as String,
     refreshToken: (json['refresh_token'] ?? '') as String,
-    user: (json['user'] as Map).cast<String, dynamic>(),
   );
 }
 

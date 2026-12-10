@@ -25,7 +25,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
   late final TabController _tabController;
   bool _searching = false;
   final _searchCtrl = TextEditingController();
-  Future<List<UserSearchResult>>? _searchResults;
+  Future<List<FeedUser>>? _searchResults;
   Timer? _searchDebounce;
   CancelToken? _searchCancel;
 
@@ -59,13 +59,13 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
     }
   }
 
-  Future<void> _accept(FriendRequest r) => _socialMutation(
-    (api) => api.acceptFriendRequest(r.user.userId),
-    'Tú y @${r.user.username} ahora son amigos',
+  Future<void> _accept(FeedUser user) => _socialMutation(
+    (api) => api.acceptFriendRequest(user.userId),
+    'Tú y @${user.username} ahora son amigos',
   );
 
-  Future<void> _reject(FriendRequest r) => _socialMutation(
-    (api) => api.rejectFriendRequest(r.user.userId),
+  Future<void> _reject(FeedUser user) => _socialMutation(
+    (api) => api.rejectFriendRequest(user.userId),
     'Solicitud rechazada.',
   );
 
@@ -115,7 +115,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
     });
   }
 
-  Future<void> _addFriend(UserSearchResult user) => _socialMutation(
+  Future<void> _addFriend(FeedUser user) => _socialMutation(
     (api) => api.sendFriendRequest(user.userId),
     'Solicitud enviada a @${user.username}',
   );
@@ -283,13 +283,13 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
           itemCount: requests.length,
           separatorBuilder: (_, _) => const Hairline(inset: 52),
           itemBuilder: (_, i) {
-            final r = requests[i];
+            final user = requests[i];
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 14),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  UserAvatar(username: r.user.username, size: 40),
+                  UserAvatar(username: user.username, size: 40),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -300,7 +300,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
                             style: candelaType(size: 15, color: p.t2),
                             children: [
                               TextSpan(
-                                text: '@${r.user.username} ',
+                                text: '@${user.username} ',
                                 style: candelaType(
                                   size: 15,
                                   weight: FontWeight.w500,
@@ -318,7 +318,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
                               label: 'Aceptar',
                               height: 36,
                               expand: false,
-                              onTap: () => _accept(r),
+                              onTap: () => _accept(user),
                             ),
                             const SizedBox(width: 8),
                             CandelaButton(
@@ -326,7 +326,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen>
                               kind: ButtonKind.quiet,
                               height: 36,
                               expand: false,
-                              onTap: () => _reject(r),
+                              onTap: () => _reject(user),
                             ),
                           ],
                         ),
@@ -442,20 +442,20 @@ class _SearchField extends StatelessWidget {
 }
 
 class _SearchResults extends StatelessWidget {
-  final Future<List<UserSearchResult>> future;
-  final ValueChanged<UserSearchResult> onAdd;
+  final Future<List<FeedUser>> future;
+  final ValueChanged<FeedUser> onAdd;
   const _SearchResults({required this.future, required this.onAdd});
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return FutureBuilder<List<UserSearchResult>>(
+    return FutureBuilder<List<FeedUser>>(
       future: future,
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
           return const CandelaLoader(size: 20);
         }
-        final users = snap.data ?? const <UserSearchResult>[];
+        final users = snap.data ?? const <FeedUser>[];
         if (users.isEmpty) {
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 14),

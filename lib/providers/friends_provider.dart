@@ -9,7 +9,7 @@ class Friends {
   const Friends({required this.friends, required this.incoming});
 
   final List<FeedUser> friends;
-  final List<FriendRequest> incoming;
+  final List<FeedUser> incoming;
 }
 
 final friendsProvider = FutureProvider.autoDispose<Friends>((ref) async {

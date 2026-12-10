@@ -9,23 +9,10 @@ class ThemeStorage {
 
   /// Loads the saved theme mode; falls back to [ThemeMode.system] when nothing
   /// has been stored yet or the value is unreadable.
-  static Future<ThemeMode> load() async {
-    switch (await _storage.read(key: _key)) {
-      case 'light':
-        return ThemeMode.light;
-      case 'dark':
-        return ThemeMode.dark;
-      default:
-        return ThemeMode.system;
-    }
-  }
+  static Future<ThemeMode> load() async =>
+      ThemeMode.values.asNameMap()[await _storage.read(key: _key)] ??
+      ThemeMode.system;
 
-  static Future<void> save(ThemeMode mode) => _storage.write(
-    key: _key,
-    value: switch (mode) {
-      ThemeMode.light => 'light',
-      ThemeMode.dark => 'dark',
-      ThemeMode.system => 'system',
-    },
-  );
+  static Future<void> save(ThemeMode mode) =>
+      _storage.write(key: _key, value: mode.name);
 }
