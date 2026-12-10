@@ -1,28 +1,25 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:permission_handler/permission_handler.dart' as ph;
 
 import '../theme.dart';
 
 /// Wraps device location access — permissions, position fetching, and the
 /// shared "please enable location" dialog used across map and check-in flows.
 class LocationService {
+  static bool _isGranted(LocationPermission permission) =>
+      permission == LocationPermission.whileInUse ||
+      permission == LocationPermission.always;
+
   static Future<bool> requestPermission() async {
-    final status = await ph.Permission.location.status;
-    if (status.isGranted) return true;
-    if (status.isPermanentlyDenied) {
-      await ph.openAppSettings();
-      return false;
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
     }
-    final result = await ph.Permission.location.request();
-    return result.isGranted;
+    return _isGranted(permission);
   }
 
   static Future<Position?> getCurrentPosition() async {
-    final granted = await requestPermission();
-    if (!granted) return null;
+    if (!await requestPermission()) return null;
     try {
       return await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
@@ -50,10 +47,15 @@ class LocationService {
             child: const Text('Ahora no'),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: context.palette.primary),
-            onPressed: () {
+            style: TextButton.styleFrom(
+              foregroundColor: context.palette.primary,
+            ),
+            onPressed: () async {
               Navigator.of(context).pop();
-              Geolocator.openLocationSettings();
+              final granted = _isGranted(await Geolocator.checkPermission());
+              await (granted
+                  ? Geolocator.openLocationSettings()
+                  : Geolocator.openAppSettings());
             },
             child: const Text('Abrir ajustes'),
           ),
